@@ -71,6 +71,7 @@ class Game {
    this.emit=emit
    this.rand=prng((level*7919+round*3191+521309)^(infinite?431:0))
    this.charges=[1,1,1];this.score=0;this.cleared=0;this.fired=0;this.success=0
+   this.misses=0;this.bonus=0
    this.streak=0;this.best=0;this.wave=0;this.status='ready';this.wait=0
    this.elapsed=0;this.frozen=0;this.fireDelay=0;this.hitStop=0
    this.power=-1;this.shot=null;this.sequence=0;this.energy=0;this.lastScore=-9
@@ -78,6 +79,7 @@ class Game {
  }
  loadWave(){
    this.wave++
+   this.missRun=0;this.surge=0;this.surgeSpeed=0
    this.chain=[];this.frozen=0;this.current=0
    const {count,colors,chapter,level}=this.spec
    const start=Math.min(this.path.len*(level===1?.55:.45+.013*chapter),D*(count-2))
@@ -132,7 +134,11 @@ class Game {
  swap(){
    if(!this.active||this.wait)return
    if(this.power>=0)this.power=-1
-   else [this.ammo,this.next]=[this.next,this.ammo]
+   else{
+     const old=this.ammo
+     this.ammo=this.next;this.next=old
+     if(this.shot?.power===-1)this.shot.swapped=!this.shot.swapped
+   }
    this.emit('swap')
  }
  use(i){
@@ -174,7 +180,12 @@ class Game {
    this.status='play';this.angle=angle
    this.shot={angle,c:this.ammo,power:this.power,d:54,edge:this.edge(angle)}
    if(this.power>=0){this.charges[this.power]--;this.power=-1}
-   else{this.ammo=this.next;this.next=this.pick(this.rand()<.42,this.ammo)}
+   // Sample the launch-time board to preserve the level's seeded colour balance.
+   // Only a hit deals that colour. A miss leaves the original pair in hand.
+   else{
+     this.ammo=this.next;this.next=this.shot.c
+     this.shot.draw=this.pick(this.rand()<.42,this.ammo)
+   }
    this.fireDelay=.18;this.fired++
    this.emit('shot',this.shot);return true
  }
@@ -276,7 +287,11 @@ class Game {
      this.wait-=dt
      if(this.wait<=0){
        this.wait=0
-       if(this.wave===this.spec.waves){this.status='won';this.emit('won')}
+       if(this.wave===this.spec.waves){
+         this.bonus=this.misses?0:Math.round(this.score*.10)
+         this.score+=this.bonus
+         this.status='won';this.emit('won')
+       }
        else{this.loadWave();this.emit('wave',{wave:this.wave})}
      }
      return
@@ -285,15 +300,29 @@ class Game {
    this.frozen=Math.max(0,this.frozen-dt)
    this.fireDelay=Math.max(0,this.fireDelay-dt)
    if(this.elapsed-this.lastScore>4)this.streak=0
+   // Penalties move even frozen or separated groups equally, preserving gaps.
+   if(this.surge>0){
+     const advance=Math.min(this.surge,this.surgeSpeed*dt)
+     for(const b of this.chain)b.s+=advance
+     this.surge-=advance
+   }
    this.move(dt)
    if(this.shot&&this.chain.length){
      const s=this.shot,to=Math.min(s.edge,s.d+dt*1070),hit=this.trace(s.angle,s.d,to)
      if(hit){
-       this.shot=null
+       this.shot=null;this.missRun=0
+       if(s.power===-1){
+         const draw=s.draw
+         if(s.swapped)this.ammo=draw
+         else this.next=draw
+       }
        this.impact(hit,s)
      }else if(to>=s.edge){
        this.shot=null;this.streak=0
-       this.emit('miss',{...s,d:to,x:this.center.x+Math.cos(s.angle)*to,y:this.center.y+Math.sin(s.angle)*to})
+       this.misses++
+       const cost=Math.min(3,++this.missRun)
+       this.surge+=cost*D;this.surgeSpeed=this.surge/.18
+       this.emit('miss',{...s,cost,d:to,x:this.center.x+Math.cos(s.angle)*to,y:this.center.y+Math.sin(s.angle)*to})
      }else s.d=to
    }
    this.updateDanger()

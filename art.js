@@ -227,7 +227,15 @@ const Art=(()=>{
      this.aiming=false;this.reduce=false;this.beat=0;this.swirl=0;this.splashes=[];this.landing=null;this.kick=0;this.kickAngle=g.angle
    }
    launch(s){this.kick=1;this.kickAngle=s.angle}
-   miss(s){this.splashes.push({...s,age:0})}
+   miss(s){
+     this.splashes.push({...s,age:0})
+     if(!this.reduce)this.shake=1.6+s.cost*.7
+   }
+   celebrate(){
+     if(this.reduce)return
+     this.finale=0
+     this.punch=.23
+   }
    stick(s){this.landing={...s,age:0}}
    burst({points,gain,depth,type,combo}){
      const n=points.length
@@ -275,7 +283,7 @@ const Art=(()=>{
        c.save();c.globalAlpha=focus?1:.52
        c.translate(x,y);c.rotate(a)
        for(let f=83+(this.reduce?0:t*23%13);f<guide+1;f+=13){
-         circle(c,f,0,2.25,'#ffffff','#7af7ff88',1)
+         circle(c,f,0,hit?2.25:2.8,hit?'#ffffff':'#ff9948',hit?'#7af7ff88':'#7f261b',1)
        }
        c.restore()
      }
@@ -293,6 +301,14 @@ const Art=(()=>{
        orb(c,b.c,p.x,p.y,D*size*clamp((b.s+15)/24,.32,1))
        if(heat&&b===g.head)circle(c,p.x,p.y,17.5+pulse*3,null,heat>.52?'#ff643c':'#ffcb36',2.4)
        if(g.frozen>0)circle(c,p.x,p.y,15,'#8cffff35','#b1ffff',1.6)
+     }
+     if(this.aiming&&!hit&&g.active&&!g.shot&&!g.wait){
+       const cost=Math.min(3,g.missRun+1)
+       label(c,'空射 +'+cost+' 格',clamp(x+dx*guide,56,W-56),clamp(y+dy*guide+(Math.abs(dx)>.72?-26:0),24,H-24),17,'#ffb374')
+     }
+     if(g.surge>0&&g.head){
+       const tip=path.pos(g.head.s)
+       circle(c,tip.x,tip.y,19,null,'#ff8446',3)
      }
      if(hit&&focus&&!g.wait&&!g.shot&&g.active){
        const p=path.pos(hit.ball.s)
@@ -353,6 +369,25 @@ const Art=(()=>{
      for(const s of this.splashes){splash(c,s,this.reduce);s.age+=dt}
      this.splashes=this.splashes.filter(s=>s.age<.45)
      if(this.landing&&(this.landing.age+=dt)>.125)this.landing=null
+     if(this.finale!==undefined&&!this.reduce){
+       this.finale+=dt
+       const u=clamp(this.finale/.83,0,1)
+       c.save()
+       for(let i=0;i<2;i++){
+         const k=clamp(1.4*u-.29*i,0,1)
+         if(k<=0||k>=1)continue
+         c.globalAlpha=(1-k)*.84
+         circle(c,x,y,62+295*k,null,i?'#91fffc':'#ffdb62',2+9*(1-k))
+       }
+       c.globalAlpha=Math.sin(u*Math.PI)**.7
+       for(let i=0;i<40;i++){
+         const a=i*TAU/40+u*.28,r=60+(75+124*(i*13%21)/20)*(1-(1-u)**2)
+         star(c,x+Math.cos(a)*r,y+Math.sin(a)*r,4+(i%4)*2.5,4,.31)
+         c.fillStyle=i%3?'#ffe474':'#fcffff';c.fill()
+       }
+       c.restore()
+       if(u===1)this.finale=undefined
+     }
      for(const p of this.rings){
        p.d+=dt*3.5;c.globalAlpha=clamp(1-p.d,0,1)
        circle(c,p.x,p.y,14+p.d*26,null,palettes[p.c][1],3*(1.1-p.d))

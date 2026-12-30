@@ -82,10 +82,68 @@ canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 .cell.chosen{background:linear-gradient(#ffc347,#f7790a);box-shadow:0 3px 0 #be490e,0 0 14px #ffcb45a1;text-shadow:0 2px #ad4109}
 .stars{display:flex;justify-content:center;gap:.09em;font-size:13px;color:#045782}
 .stars .lit{color:#ffdf24;stroke:#fff3bb;stroke-width:1.5px;filter:drop-shadow(0 1px 0 #bf5a08)}
-.win .stars{font-size:46px;margin:22px auto 12px;color:#062747}
-.win .stars svg:nth-child(2){transform:translateY(-9px) scale(1.2)}
-.win .stars svg:first-child{transform:rotate(-14deg)}
-.win .stars svg:last-child{transform:rotate(14deg)}
+#panel.victory{
+ --unit:clamp(.74px,min(.26vw,calc((var(--h) - 52px)/580)),1.12px);
+ width:min(100%,388px);padding:0;
+ background:radial-gradient(ellipse 90% 55% at 50% 33%,#13c4cb 2%,#097ea9 44%,#06457d 77%,#062d5f 100%);
+ border-color:#ffe193;
+ box-shadow:inset 0 0 0 3px #fff7b844,inset 0 2px 8px #7ffeff99,0 5px 0 #ae5c1b,0 16px 58px #000f30;
+}
+.prize{font-size:var(--unit);position:relative;isolation:isolate;overflow:hidden;padding:20em 17em 18em}
+.prize .sea,.prize #title{position:relative;z-index:2}
+.sea{font-size:max(13px,14em);letter-spacing:.08em;color:#aef8ff;text-shadow:0 2px 0 #004778}
+.prize #title{font-size:34em;letter-spacing:.05em;margin:4px auto 0;color:#fffbd8;paint-order:stroke fill;-webkit-text-stroke:.13em #894209;text-shadow:0 2px 0 #ffb81f,0 4px 0 #a74f0f,0 6px 4px #063050}
+.treasure{height:191em;position:relative;display:grid;place-items:center;isolation:isolate;pointer-events:none}
+.rays{position:absolute;left:50%;top:49%;width:560em;height:560em;transform:translate(-50%,-50%);background:radial-gradient(circle,#ffe763 4%,#ffec6688 15%,transparent 37%),repeating-conic-gradient(from 0deg,#fff89950 0deg,transparent 8deg 18deg);-webkit-mask-image:radial-gradient(circle,black 8%,transparent 65%);mask-image:radial-gradient(circle,black 8%,transparent 65%)}
+.treasure img{position:absolute;width:218em;top:4em;filter:drop-shadow(0 7px 5px #00335799)}
+.awards{z-index:1;display:flex;align-items:center;gap:6em;position:absolute;bottom:6em}
+.award{display:grid;place-items:center;position:relative;font-size:57em;color:#0a4160;stroke:#6ebaca;stroke-width:1.5;filter:drop-shadow(0 3px 0 #03315d) drop-shadow(0 3px 4px #07395e66)}
+.award:nth-child(2){font-size:71em;transform:translateY(-.12em)}
+.award:first-child{transform:rotate(-13deg)}
+.award:last-child{transform:rotate(13deg)}
+.gold{position:absolute;inset:0;color:#ffcd18;stroke:#fffab6;stroke-width:1.6;filter:drop-shadow(0 3px 0 #dc6c04) drop-shadow(0 0 5px #ffdf46aa)}
+.gold:after{content:"";position:absolute;inset:0;background:linear-gradient(155deg,transparent 27%,#ffffffba 28%,#fffa9b75 45%,transparent 46%);clip-path:polygon(50% 6%,65% 32%,95% 38%,72% 60%,27% 60%,5% 38%,35% 32%)}
+.haul{position:relative;z-index:1;border-radius:20em;background:linear-gradient(110deg,#03295db8,#032857ed,#03295db8);border:1px solid #61e0ed80;box-shadow:inset 0 3px 7px #001e5177,0 2px #51d8f550;padding:6em 10em 10em}
+.points,.resultStats,.newlevel{display:flex;justify-content:center;align-items:center}
+.points{gap:10em}
+.badge{font-size:max(12px,13em);color:#6c2706;text-shadow:0 1px 0 #ffff9e;background:linear-gradient(#fff997,#ffad21);padding:.22em .6em;border:1px solid #fff8b7;border-radius:20px;box-shadow:0 2px 0 #bc4b0d;white-space:nowrap}
+.points strong{font:1000 38em/1.13 "Arial Rounded MT Bold",Arial,sans-serif;color:#ffef97;text-shadow:0 3px #ae4c03,0 4px #421f0b;font-variant-numeric:tabular-nums}
+.reward{color:#cdeeff;font-size:max(12px,14em);margin:5px 0 8px}
+.reward.clean{color:#7affbd}
+.resultStats{padding-top:7px;border-top:1px solid #85e0f33b;font-size:max(12px,14em);color:#b6eaff;gap:.35em}
+.resultStats b{color:#fffbe5;font-size:1.13em}
+.resultStats i{height:.9em;width:1px;margin:0 .55em;background:#73e3f385}
+.newlevel{color:#ffec97;gap:.55em;font-size:max(13px,16em);white-space:nowrap;margin:.95em auto .4em;text-shadow:0 2px #003061}
+.newlevel svg{font-size:.77em}
+.prize .primary{font-size:max(18px,22em);height:max(44px,calc(var(--unit)*50));position:relative;overflow:hidden}
+.prize .secondary{font-size:max(15px,16em);height:max(39px,calc(var(--unit)*42))}
+.reveal .rays{animation:sunray 24s linear infinite}
+.reveal .treasure img{animation:loot .55s cubic-bezier(.23,1.52,.62,1) both}
+.reveal .gold{animation:collect .39s cubic-bezier(.13,.96,.47,1.37) .38s both}
+.reveal .award:nth-child(2) .gold{animation-delay:.68s}
+.reveal .award:nth-child(3) .gold{animation-delay:.98s}
+.reveal .points{animation:scoreLand .35s ease 1.48s}
+.reveal .newlevel{animation:unlock .34s ease 1.5s both}
+.reveal .primary:after{content:"";position:absolute;inset:0;transform:translateX(-110%);background:linear-gradient(115deg,transparent 28%,#ffffffe6 46%,#fff4 48%,transparent 70%);animation:gleam .85s ease 1.84s}
+.treasure i{position:absolute;left:50%;top:45%;width:6em;height:11em;border-radius:2px;background:var(--hue);animation:confetti 1.55s ease-out var(--delay) both}
+.treasure i:nth-child(3n){width:13em;height:13em;clip-path:polygon(50% 0,63% 37%,100% 50%,63% 63%,50% 100%,37% 63%,0 50%,37% 37%)}
+@keyframes loot{from{transform:translateY(40%) scale(.25) rotate(-20deg);opacity:0}}
+@keyframes sunray{to{transform:translate(-50%,-50%) rotate(360deg)}}
+@keyframes collect{0%{transform:translateY(-80%) scale(2.7) rotate(-64deg);opacity:0}66%{transform:scale(.84);opacity:1}}
+@keyframes scoreLand{45%{transform:scale(1.12)}}
+@keyframes unlock{from{opacity:0;transform:translateY(8px)}}
+@keyframes gleam{to{transform:translateX(110%)}}
+@keyframes confetti{
+ 0%{opacity:0;transform:scale(.2)}
+ 9%{opacity:1}
+ 55%{transform:translate(var(--x),var(--y)) rotate(320deg)}
+ 100%{opacity:0;transform:translate(calc(var(--x)*1.25),calc(var(--y) + 180px)) rotate(580deg) scale(.55)}
+}
+@media(max-height:610px){
+ .prize{padding:12em 14em}
+ .prize .primary,.prize .secondary{margin:5px 0}
+ .newlevel{margin:.7em auto .25em}
+}
 .tally{font-size:14px;color:#a8edff;justify-content:space-evenly;padding:10px 0 18px}
 .tally b{font:1000 25px Arial;display:block;color:#ffeb8d}
 #panel .big{font-size:36px;color:#ffdf6e;text-shadow:0 3px #663307}

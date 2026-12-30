@@ -37,6 +37,54 @@ function simpleTests(){
    assert.equal(m.chain.length,n);assert.equal(m.score,0);assert.equal(m.streak,0)
    assert(m.shoot(angle))
  }
+ // A whiff keeps the pair, even with a swap in flight. Ice stops natural
+ // movement, which lets us measure the exact extra distance without drift.
+ const costs=[]
+ const m=new Game(1,(kind,v)=>{if(kind==='miss')costs.push(v.cost)})
+ const pair=[m.ammo,m.next].sort()
+ m.use(1)
+ const emptyAngle=g=>{
+   for(let i=0;i<180;i++)if(!g.trace(i*.035))return i*.035
+   throw Error('No open water')
+ }
+ for(const cost of [1,2,3,3]){
+   const start=m.head.s
+   assert(m.shoot(emptyAngle(m)))
+   if(cost===2)m.swap()
+   step(m,.55)
+   assert.deepEqual([m.ammo,m.next].sort(),pair)
+   assert(Math.abs(m.head.s-start-cost*D)<.001)
+   assert.equal(m.score,0);assert.equal(m.energy,0)
+ }
+ assert.deepEqual(costs,[1,2,3,3]);assert.equal(m.misses,4)
+ const hit=choose(m)
+ assert(m.shoot(hit.angle))
+ const held=m.ammo
+ m.swap();step(m,.5)
+ assert.equal(m.missRun,0)
+ if(m.chain.some(b=>b.s>=0&&b.c===held))assert.equal(m.next,held)
+ assert(m.use(0));assert(m.shoot(emptyAngle(m)));step(m,.55)
+ assert.equal(costs.at(-1),1);assert.equal(m.charges[0],0)
+ m.pop(m.chain,1,'bomb');step(m,2);assert.equal(m.bonus,0)
+ const close=new Game()
+ close.chain=[{id:1,c:0,s:close.path.len-D/2}]
+ close.use(1);close.shoot(emptyAngle(close));step(close,.7)
+ assert.equal(close.status,'lost')
+ const sweep=new Game(7)
+ sweep.status='play'
+ sweep.pop(sweep.chain,1,'bomb');step(sweep,1.3)
+ assert.equal(sweep.wave,2);assert.equal(sweep.bonus,0)
+ sweep.pop(sweep.chain,1,'bomb')
+ const base=sweep.score
+ step(sweep,2);step(sweep,2)
+ assert.equal(sweep.status,'won');assert.equal(sweep.bonus,Math.round(base*.10))
+ assert.equal(sweep.score,base+sweep.bonus)
+ const mixed=new Game(7)
+ mixed.shoot(emptyAngle(mixed));step(mixed,.6)
+ mixed.pop(mixed.chain,1,'bomb');step(mixed,1.3)
+ assert.equal(mixed.missRun,0);assert.equal(mixed.misses,1)
+ mixed.pop(mixed.chain,1,'bomb');step(mixed,1.3)
+ assert.equal(mixed.bonus,0)
  let l=new Game()
  l.shoot(2.9);step(l,130);assert.equal(l.status,'lost')
 }

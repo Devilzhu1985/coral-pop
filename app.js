@@ -2,7 +2,7 @@
 const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll(q))
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
-const gameVersion='1.0.2'
+const gameVersion='1.0.3'
 const repo='https://github.com/Devilzhu1985/coral-pop'
 const apk=repo+'/releases/latest/download/Coral-Pop.apk'
 const key='coralpop-save-1'
@@ -20,6 +20,17 @@ const fxReady=fetch('./assets/sfx.wav').then(r=>r.arrayBuffer()).then(async byte
  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext
  fxBuffer=await new Offline(1,1,48000).decodeAudioData(bytes)
 }).catch(()=>{}) // Pitch envelopes still work in browsers without offline decoding.
+let victoryBuffer,victorySource,victoryFrame=0
+fetch('./assets/victory.mp3').then(r=>r.arrayBuffer()).then(async bytes=>{
+ const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext
+ victoryBuffer=await new Offline(1,1,48000).decodeAudioData(bytes)
+}).catch(()=>{})
+function endCelebration(){
+ cancelAnimationFrame(victoryFrame)
+ if(victorySource){victorySource.stop();victorySource=null}
+ const score=$('.points strong')
+ if(score)score.textContent=(game.score+endlessBase).toLocaleString('en-US')
+}
 const samples={pop:[.023,.27],splash:[.334,.78],glass:[1.12,.25],tinkle:[1.37,.4],ice:[1.77,.77],heartbeat:[2.54,.48]}
 function sample(name,gain=1,rate=1,delay=0){
  if(!ac||!fxBuffer||!settings.fx||document.hidden)return
@@ -82,6 +93,9 @@ function effects(name,v){
      blip(670,142,.145,.16);break
    case 'miss':
      stage.miss(v)
+     game.missAt=game.elapsed
+     buzz(15+v.cost*7)
+     blip(245,80,.28,.16,0,'triangle')
      sample('splash',.64,1.31);blip(420,150,.20,.12);break
    case 'swap':
      sample('glass',.34,.93);sample('pop',.5,1.48,.06)
@@ -107,8 +121,10 @@ function effects(name,v){
    case 'freeze':sample('ice',.69,.89);flash();blip(380,2640,.49,.1);buzz(20);break
    case 'refill':sample('tinkle',.63,1.42,.18);announce(tools[v.k]+' +1');break
    case 'wave':sample('splash',.55,.95);announce('第 '+v.wave+' 波');break
-   case 'clear':sample('tinkle',.65,.84,.12);blip(550,1650,.37,.14);flash();break
+   case 'clear':if(game.wave===game.spec.waves)stage.celebrate();sample('tinkle',.65,.84,.12);blip(550,1650,.37,.14);flash();break
    case 'won':
+     game.newRecord=game.infinite?game.score+endlessBase>settings.endless:game.score>(settings.high[game.spec.level]||0)
+     game.unlocked=!game.infinite&&settings.open===game.spec.level&&settings.open<TOTAL
      if(game.infinite){
        settings.endless=Math.max(settings.endless,game.score+endlessBase)
      }else{
@@ -118,7 +134,7 @@ function effects(name,v){
        settings.high[n]=Math.max(game.score,settings.high[n]||0)
        settings.level=n===settings.open-1?settings.open:n
      }
-     save();sample('ice',.64,1.05);blip(620,1840,.44,.12);finish(true);break
+     save();finish(true,true);break
    case 'lost':
      if(game.infinite){settings.endless=Math.max(settings.endless,game.score+endlessBase);save()}
      sample('splash',.78,.68);blip(380,59,.59,.19,0,'triangle');buzz(75);finish(false);break
@@ -165,7 +181,9 @@ function renderUI(dt){
    $('#bar').setAttribute('aria-valuenow',f);$('#fill').style.width=f+'%'
  }
  let msg=''
- if(g.wait>0)msg='清空！'
+ const missed=g.missRun>0&&g.elapsed-g.missAt<1.45
+ if(g.wait>0)msg=g.wave===s.waves?'全部清空！':'清空！'
+ else if(missed)msg=(g.missRun===1?'空射':'连续空射 ×'+g.missRun)+'　·　珠链前进 '+Math.min(3,g.missRun)+' 格'
  else if(g.power>=0)msg=g.power===0?'爆破弹 · 射击炸开一片':'彩虹弹 · 射击清除整条轨道的同色珠'
  else if(g.frozen>0)msg='冰封中 · '+g.frozen.toFixed(1)+' 秒'
  else if(g.pressure>.67)msg='快消除！马上就要掉进漩涡了'
@@ -181,7 +199,7 @@ function renderUI(dt){
  if(msg!==displayTip){
    displayTip=msg
    $('#tip').innerHTML=msg;$('#tip').classList.toggle('alert',g.pressure>0||g.streak>1)
-   $('#tip').classList.toggle('critical',g.pressure>.52)
+   $('#tip').classList.toggle('critical',missed||g.pressure>.52)
  }
  if(toastUntil&&performance.now()>toastUntil){$('#banner').classList.remove('show');toastUntil=0}
  powerButtons.forEach((b,k)=>{
@@ -200,12 +218,16 @@ function loop(now){
  }
  requestAnimationFrame(loop)
 }
-function show(type,html){
+function show(type,html,prize=false){
+ endCelebration()
+ panel.classList.toggle('victory',prize)
  modal=type;pressed=null;stage.aiming=false;setAudio()
  overlay.hidden=false;panel.innerHTML=html;panel.scrollTop=0
  $('#app').inert=true
 }
 function resume(){
+ endCelebration()
+ panel.classList.remove('victory')
  modal='';overlay.hidden=true;panel.innerHTML='';$('#app').inert=false
  last=performance.now();acc=0;setAudio()
 }
@@ -221,7 +243,7 @@ function settingsPage(){
    '<small class="build">'+(nativeApp?'安卓版':'网页版')+' v'+gameVersion+'</small>')
 }
 function help(){
- show('help',title('潜水指南')+'<div class="guide"><p><b>瞄准同色珠</b>　点击发射，或按住拖动看落点，松开发射。金圈里是当前弹珠，点头像可和备用珠互换。</p><p><b>回弹连消</b>　相邻 3 颗以上同色珠会消除。缺口两端同色会互相吸引，4 秒内接着消除可叠加连击分。清空所有波次就能过关。</p><p><b>道具</b>　爆破弹炸开附近弹珠，冰封暂停推进 6 秒，彩虹弹清空轨道上击中的颜色。再点一次可取消装填。每关重置，连续消除还能补充。</p><p><b>保卫珊瑚</b>　弹珠进入紫色漩涡就会失败。金色进度星指示剩余任务，连消越多，结算星级越高。</p></div>'+btn('pause','知道了','primary'))
+ show('help',title('潜水指南')+'<div class="guide"><p><b>瞄准同色珠</b>　点击发射，或按住拖动看落点，松开发射。金圈里是当前弹珠，点头像可和备用珠互换。</p><p><b>回弹连消</b>　相邻 3 颗以上同色珠会消除。缺口两端同色会互相吸引，4 秒内接着消除可叠加连击分。清空所有波次就能过关。</p><p><b>橙线提醒空射风险</b>　空射会断连击，普通珠回到备用位，道具弹照常消耗。连续打空让珠链额外前进 1、2、3 格，最多每次 3 格，冰封时也生效。命中或换波后从 1 格重新算。</p><p><b>零空射奖励</b>　整关每一发都命中，结算加分 10%，计入星级和纪录。</p><p><b>道具</b>　爆破弹炸开附近弹珠，冰封暂停推进 6 秒，彩虹弹清空轨道上击中的颜色。再点一次可取消装填。每关重置，连续消除还能补充。</p><p><b>保卫珊瑚</b>　弹珠进入紫色漩涡就会失败。金色进度星指示剩余任务，连消越多，结算星级越高。</p></div>'+btn('pause','知道了','primary'))
 }
 function install(){
  let note=nativeApp?'安装包 v'+(window.androidVersion||gameVersion)+' · 游戏资源 v'+gameVersion+'<br>下载后打开安装包，选择更新，保留进度。':'网页进度保存在当前浏览器中，和安卓版分开保存。'
@@ -243,15 +265,66 @@ function map(page){
  '<div class="book"><button class="arrow" data-act="prev" aria-label="上一海域" '+(page?'':'disabled')+'>‹</button>'+(page+1)+' · '+seas[page]+'<button class="arrow" data-act="next" aria-label="下一海域" '+(page<7?'':'disabled')+'>›</button></div>'+
  '<div class="map">'+list+'</div>'+btn('endless','无尽潮汐 · 最高 '+settings.endless,'primary')+btn('close','返回游戏','text'))
 }
-function finish(win){
+function finish(win,first=false){
  const g=game,n=g.spec.level,last=n===TOTAL&&!g.infinite
  const lead=g.infinite?'无尽潮汐 · 第 '+g.round+' 轮':'第 '+n+' 关 · '+g.spec.sea
  const record=g.infinite?settings.endless:settings.high[n]||0
- show('result',title(win?(last?'八海全通！':'潮汐大捷！'):'弹珠落入漩涡')+'<small>'+lead+'</small>'+
- (win?'<div class="win">'+stars(g.stars)+'</div>':'<img class="mascot" src="./assets/diver-2d01d832.webp" alt="">')+
- '<div class="big">'+(g.score+endlessBase).toLocaleString('en-US')+'</div><div class="tally"><div>最高连击<b>×'+g.best+'</b></div><div>最佳分数<b>'+record+'</b></div></div>'+
- (win?btn('advance',last?'挑战无尽潮汐':g.infinite?'继续挑战':'下一关','primary'):btn('restart','再来一次','primary'))+
- '<div class="actions">'+btn('map','选择关卡')+(win?btn('restart',g.infinite?'重新挑战':'重玩本关'):'')+'</div>')
+ const total=g.score+endlessBase,format=num=>num.toLocaleString('en-US')
+ if(!win){
+   show('result',title('弹珠落入漩涡')+'<small>'+lead+'</small>'+
+     '<img class="mascot" src="./assets/diver-2d01d832.webp" alt="">'+
+     '<div class="big">'+format(total)+'</div><div class="tally"><div>最高连击<b>×'+g.best+'</b></div><div>最佳分数<b>'+format(record)+'</b></div></div>'+
+     btn('restart','再来一次','primary')+btn('map','选择关卡'))
+   return
+ }
+ const chapter=!g.infinite&&n%12===0
+ const headline=last?'八海全通！':chapter?'海域征服！':g.stars===3?'三星通关！':g.infinite?'乘风破浪！':'闯关成功！'
+ const next=g.infinite?'下一轮 · 第 '+(g.round+1)+' 轮':last?'96 关全部完成':chapter?
+   (g.unlocked?'解锁新海域 · ':'下一海域 · ')+seas[g.spec.chapter+1]:
+   (g.unlocked?'已解锁':'继续挑战')+'第 '+(n+1)+' 关 · '+Coral.config(n+1).shape
+ const reward=g.bonus?'零空射 +10%　+'+format(g.bonus)+' 分':'空射 '+g.misses+' 次　·　零空射可多得 10%'
+ const badge=g.newRecord?'新纪录':g.infinite?'累计得分':'本关得分'
+ const animate=first&&settings.motion
+ show('result','<div class="prize'+(animate?' reveal':'')+'">'+
+   '<div class="sea">'+lead+'</div>'+title(headline)+
+   '<div class="treasure"><div class="rays"></div><img src="./assets/treasure.webp" alt="">'+
+   '<div class="awards" aria-label="'+g.stars+' 星">'+[1,2,3].map(i=>'<div class="award">'+svg('star')+(g.stars>=i?'<span class="gold">'+svg('star')+'</span>':'')+'</div>').join('')+'</div></div>'+
+   '<div class="haul"><div class="points"><span class="badge">'+badge+'</span><strong>'+format(animate?endlessBase:total)+'</strong></div>'+
+   '<div class="reward'+(g.bonus?' clean':'')+'">'+reward+'</div>'+
+   '<div class="resultStats">最高连击 <b>×'+g.best+'</b><i></i>最佳分数 <b>'+format(record)+'</b></div></div>'+
+   '<div class="newlevel">'+svg('star')+next+svg('star')+'</div>'+
+   btn('advance',last?'挑战无尽潮汐':g.infinite?'继续挑战':'下一关','primary')+
+   '<div class="actions">'+btn('map','选择关卡')+btn('restart',g.infinite?'重新挑战':'重玩本关')+'</div></div>',true)
+ if(!first)return
+ if(ac&&settings.music&&victoryBuffer&&!document.hidden){
+   victorySource=ac.createBufferSource()
+   const gain=ac.createGain();gain.gain.value=.44
+   victorySource.buffer=victoryBuffer
+   victorySource.connect(gain);gain.connect(ac.destination);victorySource.start()
+ }
+ if(!animate){sample('tinkle',.65,1.05);buzz(25);return}
+ const field=$('.treasure')
+ for(let i=0;i<(chapter?52:32);i++){
+   const chip=document.createElement('i')
+   const angle=(i*137.5)*Math.PI/180
+   const distance=105+i*47%135
+   chip.style.cssText='--x:'+Math.round(Math.cos(angle)*distance)+'px;--y:'+Math.round(Math.sin(angle)*distance-54)+'px;--delay:'+(i%9)*.091+'s;--hue:'+['#ffdd38','#fff9d6','#44ffdb','#ff81a6','#69deff'][i%5]
+   field.append(chip)
+ }
+ const counter=$('.points strong'),start=performance.now()
+ let awarded=0
+ function count(now){
+   const elapsed=now-start
+   const u=Coral.clamp((elapsed-220)/1310,0,1)
+   counter.textContent=format(endlessBase+Math.round(g.score*(1-(1-u)**2)))
+   if(awarded<g.stars&&elapsed>=460+awarded*300){
+     sample('tinkle',.55,1.02+.22*awarded)
+     buzz(awarded===2?30:14)
+     awarded++
+   }
+   if(u<1||awarded<g.stars)victoryFrame=requestAnimationFrame(count)
+ }
+ victoryFrame=requestAnimationFrame(count)
 }
 function act(a){
  const [kind,id]=a.split('-')
@@ -331,6 +404,7 @@ document.addEventListener('keydown',e=>{
  else if('123'.includes(e.key))game.use(+e.key-1)
 })
 function background(){
+ endCelebration()
  if(game.status==='play'&&!modal)settingsPage()
  music.pause()
 }
