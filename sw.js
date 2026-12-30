@@ -1,6 +1,6 @@
-const cacheName='coralpop-1.0.1'
+const cacheName='coralpop-1.0.2'
 const files=['./','./index.html','./engine.js','./art.js','./app.js','./style.css','./manifest.webmanifest',
-  './assets/reef.webp','./assets/momo.webp','./assets/tools.webp','./assets/icon-192.png','./assets/icon-512.png','./assets/lagoon.mp3','./assets/sfx.wav']
+  './assets/reef.webp','./assets/diver-2d01d832.webp','./assets/tools.webp','./assets/icon-192.png','./assets/icon-512.png','./assets/lagoon.mp3','./assets/sfx.wav']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const c=await caches.open(cacheName)
   await c.addAll(files.map(url=>new Request(url,{cache:'reload'})))

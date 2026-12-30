@@ -2,6 +2,7 @@
 const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll(q))
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
+const gameVersion='1.0.2'
 const repo='https://github.com/Devilzhu1985/coral-pop'
 const apk=repo+'/releases/latest/download/Coral-Pop.apk'
 const key='coralpop-save-1'
@@ -216,13 +217,14 @@ function settingsPage(){
  show('pause',title('珊瑚弹珠')+'<small>'+(game.infinite?'无尽潮汐 '+game.round:'第 '+game.spec.level+' 关')+' · '+game.spec.sea+' · '+game.spec.shape+'</small>'+
    '<div class="toggles">'+options.map(([k,s])=>btn('toggle-'+k,s+'<i></i>','toggle'+(settings[k]?' on':''))).join('')+'</div>'+
    btn('resume','继续游戏','primary')+'<div class="actions">'+btn('restart','重新开始')+btn('map','选择关卡')+'</div>'+
-   btn('help','玩法说明','text')+btn('install',nativeApp?'检查更新':'安装到手机','text'))
+   btn('help','玩法说明','text')+btn('install',nativeApp?'检查更新':'安装到手机','text')+
+   '<small class="build">'+(nativeApp?'安卓版':'网页版')+' v'+gameVersion+'</small>')
 }
 function help(){
  show('help',title('潜水指南')+'<div class="guide"><p><b>瞄准同色珠</b>　点击发射，或按住拖动看落点，松开发射。金圈里是当前弹珠，点头像可和备用珠互换。</p><p><b>回弹连消</b>　相邻 3 颗以上同色珠会消除。缺口两端同色会互相吸引，4 秒内接着消除可叠加连击分。清空所有波次就能过关。</p><p><b>道具</b>　爆破弹炸开附近弹珠，冰封暂停推进 6 秒，彩虹弹清空轨道上击中的颜色。再点一次可取消装填。每关重置，连续消除还能补充。</p><p><b>保卫珊瑚</b>　弹珠进入紫色漩涡就会失败。金色进度星指示剩余任务，连消越多，结算星级越高。</p></div>'+btn('pause','知道了','primary'))
 }
 function install(){
- let note=nativeApp?'当前版本 v'+(window.androidVersion||'1.0.1')+' · 离线版<br>安装新版时选择更新，保留原应用和进度。':'网页进度保存在当前浏览器中，和安卓版分开保存。'
+ let note=nativeApp?'安装包 v'+(window.androidVersion||gameVersion)+' · 游戏资源 v'+gameVersion+'<br>下载后打开安装包，选择更新，保留进度。':'网页进度保存在当前浏览器中，和安卓版分开保存。'
  show('install',title(nativeApp?'版本与更新':'安装到手机')+'<p>'+note+'</p>'+
    '<a class="primary" href="'+(nativeApp?'coralpop://check':apk)+'">'+(nativeApp?'检查更新':'下载 Android 安装包')+'</a>'+
    (nativeApp?'<a class="secondary" href="'+repo+'/releases/latest">打开发布页</a>':(installEvent?btn('pwa','安装离线网页版'):'')+'<p>iPhone 请用 Safari 打开，点分享，选择「添加到主屏幕」。Android 也可在浏览器菜单选择「安装应用」。</p><small id="offline">在线打开一次即可缓存游戏</small>')+
@@ -246,7 +248,7 @@ function finish(win){
  const lead=g.infinite?'无尽潮汐 · 第 '+g.round+' 轮':'第 '+n+' 关 · '+g.spec.sea
  const record=g.infinite?settings.endless:settings.high[n]||0
  show('result',title(win?(last?'八海全通！':'潮汐大捷！'):'弹珠落入漩涡')+'<small>'+lead+'</small>'+
- (win?'<div class="win">'+stars(g.stars)+'</div>':'<img class="mascot" src="./assets/momo.webp" alt="">')+
+ (win?'<div class="win">'+stars(g.stars)+'</div>':'<img class="mascot" src="./assets/diver-2d01d832.webp" alt="">')+
  '<div class="big">'+(g.score+endlessBase).toLocaleString('en-US')+'</div><div class="tally"><div>最高连击<b>×'+g.best+'</b></div><div>最佳分数<b>'+record+'</b></div></div>'+
  (win?btn('advance',last?'挑战无尽潮汐':g.infinite?'继续挑战':'下一关','primary'):btn('restart','再来一次','primary'))+
  '<div class="actions">'+btn('map','选择关卡')+(win?btn('restart',g.infinite?'重新挑战':'重玩本关'):'')+'</div>')

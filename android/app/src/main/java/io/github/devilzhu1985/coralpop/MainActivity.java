@@ -25,10 +25,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
-    private static final String HOME = "https://appassets.androidplatform.net/assets/index.html";
+    // Keep the same origin for localStorage but never reuse another build's resource URLs.
+    private static final String MOUNT = "/game-" + BuildConfig.VERSION_CODE + "/";
+    private static final String HOME = "https://appassets.androidplatform.net" + MOUNT + "index.html";
     private static final String REPO = "Devilzhu1985/coral-pop";
     private static final String FILE = "Coral-Pop.apk";
-    private static final String PAGE = "https://github.com/" + REPO + "/releases/latest";
+    private static final String RELEASES = "https://github.com/" + REPO + "/releases/";
+    private static final String PAGE = RELEASES + "latest";
     private WebView game;
     private boolean checking;
 
@@ -39,16 +42,19 @@ public class MainActivity extends Activity {
         WebSettings prefs = game.getSettings();
         prefs.setJavaScriptEnabled(true);
         prefs.setDomStorageEnabled(true);
+        prefs.setCacheMode(WebSettings.LOAD_NO_CACHE);
         prefs.setAllowContentAccess(false);
         prefs.setAllowFileAccess(false);
         prefs.setSupportZoom(false);
         prefs.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+            .addPathHandler(MOUNT, new WebViewAssetLoader.AssetsPathHandler(this)).build();
         game.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest r) {
                 WebResourceResponse res = assets.shouldInterceptRequest(r.getUrl());
-                return res == null ? new WebResourceResponse("text/plain","UTF-8",null) : res;
+                if (res == null) return new WebResourceResponse("text/plain","UTF-8",null);
+                res.setResponseHeaders(java.util.Collections.singletonMap("Cache-Control","no-store"));
+                return res;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
                 String address = r.getUrl().toString();
@@ -102,22 +108,26 @@ public class MainActivity extends Activity {
                 String[] ver = tag.substring(1).split("\\.");
                 int code = Integer.parseInt(ver[0])*10000+Integer.parseInt(ver[1])*100+Integer.parseInt(ver[2]);
                 JSONArray files = release.getJSONArray("assets");
-                boolean apk = false;
+                String preferred = "Coral-Pop-" + tag.substring(1) + ".apk";
+                String apk = null;
                 for(int i=0;i<files.length();i++) {
                     JSONObject item=files.getJSONObject(i);
-                    if (FILE.equals(item.getString("name")) && item.optLong("size")>0) apk=true;
+                    if (item.optLong("size")<=0) continue;
+                    String name = item.getString("name");
+                    if (preferred.equals(name)) { apk=preferred; break; }
+                    if (FILE.equals(name)) apk=FILE;
                 }
-                if(!apk) throw new Exception();
-                showUpdate(tag,code);
+                if (apk==null) throw new Exception();
+                showUpdate(tag,code,RELEASES+"download/"+tag+"/"+apk);
             } catch (Exception e) {
-                showUpdate(null,0);
+                showUpdate(null,0,null);
             } finally {
                 if (conn!=null) conn.disconnect();
             }
         },"coral-version").start();
     }
 
-    private void showUpdate(String tag,int code) {
+    private void showUpdate(String tag,int code,String download) {
         runOnUiThread(() -> {
             checking=false;
             if(isFinishing()||isDestroyed())return;
@@ -128,7 +138,7 @@ public class MainActivity extends Activity {
             } else if (code>BuildConfig.VERSION_CODE) {
                 box.setTitle("发现新版本 " + tag).setMessage("当前版本 v" + BuildConfig.VERSION_NAME +
                     "。请在浏览器下载并打开安装包，选择更新。保留原应用即可保留本机进度。")
-                   .setPositiveButton("下载新版",(d,w)->open(PAGE+"/download/"+FILE))
+                   .setPositiveButton("下载新版",(d,w)->open(download))
                    .setNegativeButton("稍后",null);
             } else {
                 box.setTitle("已是最新版本").setMessage("当前版本 v" + BuildConfig.VERSION_NAME +

@@ -58,6 +58,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 @keyframes show{0%{transform:translateY(12px) scale(.85);opacity:.5}}
 #title{font-size:26px;margin:0 auto 6px;text-shadow:0 3px #00315b;color:var(--cream);font-weight:1000}
 #panel small{color:#a5f2ff;font-size:14px;display:block;margin-bottom:14px}
+#panel .build{font-size:12px;letter-spacing:.04em;margin:10px auto 0;color:#94cce4}
 #panel p{font-size:15px;line-height:1.62;color:#def9ff;margin:14px 0}
 #panel .guide{text-align:left}
 #panel .guide b{color:#ffda68}

@@ -2,7 +2,7 @@
 const Art=(()=>{
  const {W,H,D,TAU,clamp}=Coral
  const pic=name=>{const i=new Image;i.src='./assets/'+name+'.webp';return i}
- const hero=pic('momo'),tools=pic('tools')
+ const hero=pic('diver-2d01d832'),tools=pic('tools')
  const palettes=[
    ['#ff5059','#fff0b4','#ff1e46','#a3033d','#ff9195'],
    ['#37cffd','#dbffff','#0089fe','#3031ac','#86fcff'],

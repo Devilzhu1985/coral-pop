@@ -25,4 +25,4 @@ Android 8.0 及以上，建议使用新版 Android System WebView。下载 APK �
 
 用 GitHub Actions 的 Android 工作流构建未签名 APK，也可以在 JDK 17、Gradle 8.11.1 和 Android SDK 35 环境运行 `gradle -p android assembleRelease`。用 Android Build Tools 的 apksigner 在本地签名并验证。
 
-发布新版时更新 `android/app/build.gradle` 的 versionName 和 versionCode，版本号格式为 X.Y.Z，versionCode 为 X × 10000 + Y × 100 + Z。修改网页内容时同步更新 `sw.js` 的缓存名。沿用应用 ID 和原签名密钥，创建标签为 vX.Y.Z 的正式 Release，上传签名后的 `Coral-Pop.apk` 并设为 Latest。下载二维码与更新入口均指向最新正式版。
+发布新版时更新 `android/app/build.gradle` 的 versionName 和 versionCode，版本号格式为 X.Y.Z，versionCode 为 X × 10000 + Y × 100 + Z。同时更新 `app.js` 的 gameVersion 和 `sw.js` 的缓存名。安卓通过 versionCode 区分各版本资源路径，保留原存档域名。沿用应用 ID 和原签名密钥，创建标签为 vX.Y.Z 的正式 Release，上传签名后的 `Coral-Pop.apk` 并设为 Latest。另附同一文件的带版本号副本，如 `Coral-Pop-1.0.2.apk`。原二维码兼容旧版，1.0.2 起应用优先下载版本号对应的文件。
