@@ -1,0 +1,295 @@
+/* Fixed-step simulation. Arc lengths increase from the inlet towards the whirlpool. */
+(function (root) {
+'use strict'
+const W=420, H=550, D=32, TOTAL=96, TAU=2*Math.PI
+const seas=['珊瑚浅湾','薄荷海峡','琉璃群岛','落日环礁','月光水道','极光冰海','星砂深渊','彩虹之心']
+const shapes=['珍珠回廊','贝壳螺旋','潮汐之心','沙漏海沟','水母伞','浪花双湾','鲸尾弯','海龙卷','月牙礁','灯笼鱼','海马弯','环形洋流']
+// The first pair is the launcher. The other pairs are Catmull-Rom control points.
+const tracks=[
+ [210,292, 36,112, 66,56, 151,34, 278,38, 359,76, 384,166, 381,353, 354,458, 259,508, 133,503, 51,448, 34,338, 55,227, 118,149, 225,120, 302,148, 314,222],
+ [208,279, 348,500, 208,514, 95,479, 39,389, 42,213, 91,95, 209,39, 332,81, 384,224, 365,371, 275,441, 150,422, 102,334, 126,218, 215,160, 300,202],
+ [210,272, 169,454, 82,371, 38,232, 45,102, 118,44, 208,110, 304,46, 378,109, 379,260, 339,396, 224,509, 96,513, 42,473],
+ [210,150, 54,279, 36,187, 66,86, 178,40, 321,61, 382,142, 343,230, 149,300, 49,369, 72,467, 180,507, 337,483, 382,404, 325,338, 234,374],
+ [211,206, 37,495, 102,424, 46,313, 37,172, 88,83, 212,35, 333,90, 379,185, 364,314, 302,381, 366,469, 223,504, 188,420, 223,336],
+ [202,374, 36,175, 62,88, 166,43, 322,64, 378,144, 294,219, 124,206, 43,286, 54,441, 173,512, 323,485, 382,394, 342,306],
+ [210,213, 49,453, 87,351, 38,219, 54,100, 151,43, 223,89, 306,44, 385,151, 366,278, 331,377, 384,461, 322,511, 208,453, 142,502],
+ [199,245, 37,67, 156,39, 301,63, 379,176, 369,372, 280,490, 148,503, 52,410, 37,256, 87,154, 217,115, 301,189, 284,315, 184,367],
+ [157,295, 304,38, 163,40, 58,126, 37,281, 73,430, 210,504, 345,469, 382,378, 307,258, 326,161, 238,124, 160,174],
+ [210,315, 38,392, 37,255, 40,130, 110,43, 249,69, 344,44, 382,141, 306,198, 145,168, 111,243, 102,420, 193,504, 346,470, 381,334, 361,260],
+ [194,161, 356,45, 193,37, 70,83, 37,201, 141,278, 312,222, 383,304, 350,457, 226,511, 77,465, 49,376, 137,352, 232,399],
+ [210,280, 35,221, 84,107, 212,35, 348,98, 385,247, 353,427, 247,512, 101,477, 41,360, 118,228, 200,159, 295,211, 303,344, 224,408]
+]
+function prng(seed){
+ let s=seed>>>0
+ return ()=>{s=(Math.imul(1664525,s)+1013904223)>>>0;return s/4294967296}
+}
+function makePath(id,chapter){
+ const v=tracks[id], points=[]
+ function warp(x,y){
+   const s=Math.sin(Math.PI*x/W)*Math.sin(Math.PI*y/H)
+   x+=s*16*Math.sin(chapter*1.7+y/88)*(chapter>0)
+   y+=s*20*Math.cos(chapter*2+x/89)*(chapter>0)
+   return {x:chapter%2?W-x:x,y:chapter%4>=2?H-y:y}
+ }
+ for(let i=2;i<v.length;i+=2)points.push(warp(v[i],v[i+1]))
+ const center=warp(v[0],v[1]), lut=[points[0]]
+ let length=0,last=points[0]
+ for(let i=0;i<points.length-1;i++){
+   const a=points[i-1]||points[i],b=points[i],c=points[i+1],d=points[i+2]||c
+   for(let j=1;j<=160;j++){
+     const t=j/160
+     const at=k=>b[k]+.5*t*(c[k]-a[k]+t*(2*a[k]-5*b[k]+4*c[k]-d[k]+t*(3*(b[k]-c[k])+d[k]-a[k])))
+     const p={x:at('x'),y:at('y')}
+     length+=Math.hypot(p.x-last.x,p.y-last.y)
+     while(lut.length<=length)lut.push(p)
+     last=p
+   }
+ }
+ function pos(s){
+   const f=Math.min(lut.length-1,Math.max(0,s))
+   const i=f|0,l=lut[i],r=lut[i+1]||l
+   return {x:l.x+(r.x-l.x)*(f-i),y:l.y+(r.y-l.y)*(f-i)}
+ }
+ return {center,lut,len:lut.length-1,pos}
+}
+function config(level){
+ const chapter=Math.floor((level-1)/12), section=(level-1)%12
+ const layout=(section+chapter*5)%12
+ const path=makePath(layout,chapter), colors=level<=2?3:level<17?4:level<49?5:6
+ const waves=level<7?1:(section===11?3:level>60&&section%3===2?3:2)
+ const count=Math.round(36+Math.min(63,level*.54)+section%4*3+(section===11?5:0))
+ return {level,chapter,section,layout,path,colors,waves,count,sea:seas[chapter%8],shape:shapes[layout],
+    pace:Math.min(49,10+level*.195+section%4*1.3),current:level>=9&&(section%3===2||chapter>=4)}
+}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
+class Game {
+ constructor(level=1, emit=()=>{},infinite=false,round=1){
+   this.infinite=infinite
+   this.round=round
+   this.spec=config(infinite?Math.min(192,20+round*3):level)
+   this.path=this.spec.path;this.center=this.path.center
+   this.emit=emit
+   this.rand=prng((level*7919+round*3191+521309)^(infinite?431:0))
+   this.charges=[1,1,1];this.score=0;this.cleared=0;this.fired=0;this.success=0
+   this.streak=0;this.best=0;this.wave=0;this.status='ready';this.wait=0
+   this.elapsed=0;this.frozen=0;this.fireDelay=0;this.hitStop=0
+   this.power=-1;this.shot=null;this.sequence=0;this.energy=0;this.lastScore=-9
+   this.loadWave()
+ }
+ loadWave(){
+   this.wave++
+   this.chain=[];this.frozen=0;this.current=0
+   const {count,colors,chapter,level}=this.spec
+   const start=Math.min(this.path.len*(level===1?.55:.45+.013*chapter),D*(count-2))
+   let prev=-1,repeat=false
+   // Head first, with a generous set of pairs to learn aiming on.
+   for(let i=0;i<count;i++){
+     let c=Math.floor(this.rand()*colors)
+     if(i&&!repeat&&this.rand()<Math.max(.37,.73-chapter*.046))c=prev
+     if(repeat&&c===prev)c=(c+1+Math.floor(this.rand()*(colors-1)))%colors
+     if(level===1&&i<30)c=[2,2,1,1,0,0,2,1,1,2,2,0,0,1,2,2,1,0,0,1,1,0,2,2,0,0,1,1,2,0][i]
+     repeat=c===prev;prev=c
+     this.chain.unshift({s:start-i*D,c,id:++this.sequence})
+   }
+   this.ammo=this.pick(true);this.next=this.pick(false,this.ammo)
+   const target=this.chain.find((b,i,a)=>b.c===this.ammo&&b.s>35&&a[i+1]?.c===b.c&&this.visible(b))
+   const p=this.path.pos(target?.s??start)
+   this.angle=Math.atan2(p.y-this.center.y,p.x-this.center.x)
+   this.updateDanger()
+ }
+ get head(){return this.chain[this.chain.length-1]}
+ get progress(){return Math.min(1,this.cleared/(this.spec.count*this.spec.waves))}
+ get stars(){return 1+(this.score>=this.spec.count*this.spec.waves*130)+(this.score>=this.spec.count*this.spec.waves*178)}
+ visible(b){
+   const p=this.path.pos(b.s)
+   return this.trace(Math.atan2(p.y-this.center.y,p.x-this.center.x))?.ball===b
+ }
+ pick(pair=false,avoid=-1){
+   const options=[],pairs=[]
+   for(let i=0;i<this.chain.length;i++){
+     const b=this.chain[i]
+     if(b.s<0)continue
+     options.push(b.c)
+     if(b.c===this.chain[i+1]?.c&&this.visible(b))pairs.push(b.c)
+   }
+   const source=pair&&pairs.length?pairs:options
+   if(!source.length)return this.head?.c??0
+   const other=source.filter(c=>c!==avoid)
+   const from=other.length?other:source
+   return from[Math.floor(this.rand()*from.length)]
+ }
+ refresh(){
+   const available=c=>this.chain.some(b=>b.s>=0&&b.c===c)
+   if(!available(this.ammo))this.ammo=this.pick(true)
+   if(!available(this.next))this.next=this.pick(false,this.ammo)
+ }
+ get active(){return this.status==='ready'||this.status==='play'}
+ swap(){
+   if(!this.active||this.wait)return
+   if(this.power>=0)this.power=-1
+   else [this.ammo,this.next]=[this.next,this.ammo]
+   this.emit('swap')
+ }
+ use(i){
+   if(!this.active||this.wait||!this.charges[i])return false
+   if(i===1){
+     if(this.frozen>0)return false
+     this.charges[i]--;this.frozen=6;this.emit('freeze')
+   }else{
+     this.power=this.power===i?-1:i;this.emit('arm',{power:this.power})
+   }
+   return true
+ }
+ // First time of contact with each sphere along the muzzle ray, in board pixels.
+ trace(angle=this.angle,from=0,to=800){
+   const dx=Math.cos(angle),dy=Math.sin(angle)
+   let best=null
+   for(let i=this.chain.length-1;i>=0;i--){
+     const b=this.chain[i]
+     if(b.s<0)break
+     const p=this.path.pos(b.s),x=p.x-this.center.x,y=p.y-this.center.y
+     const f=x*dx+y*dy,side=x*dy-y*dx
+     const disc=(D*.955)**2-side*side
+     if(disc<0||f<0)continue
+     const root=Math.sqrt(disc),dist=Math.max(from,f-root)
+     if(dist>to||dist>f+root||(best&&best.dist<=dist))continue
+     best={ball:b,idx:i,dist,x:this.center.x+dist*dx,y:this.center.y+dist*dy}
+   }
+   return best
+ }
+ shoot(angle=this.angle){
+   if(!this.active||this.wait||this.shot||this.fireDelay>0)return false
+   this.status='play';this.angle=angle
+   this.shot={angle,c:this.ammo,power:this.power,d:54}
+   if(this.power>=0){this.charges[this.power]--;this.power=-1}
+   else{this.ammo=this.next;this.next=this.pick(this.rand()<.42,this.ammo)}
+   this.fireDelay=.18;this.fired++
+   this.emit('shot',this.shot);return true
+ }
+ impact(hit,shot){
+   const a=this.chain
+   let i=hit.idx
+   const b=a[i], p=this.path.pos(b.s)
+   if(shot.power===0){
+     const kill=a.filter((o,j)=>o.s>=0&&(Math.abs(j-i)<=3||Math.abs(o.s-b.s)<120))
+     this.pop(kill,1,'bomb');return
+   }
+   if(shot.power===2){
+     this.pop(a.filter(o=>o.s>=0&&o.c===b.c),1,'rainbow');return
+   }
+   const before=this.path.pos(b.s-2),after=this.path.pos(b.s+2)
+   const dot=(hit.x-p.x)*(after.x-before.x)+(hit.y-p.y)*(after.y-before.y)
+   if(dot>0)i++
+   const spot=dot>0?b.s+D:Math.max(0,b.s-D,i===0?0:a[i-1].s+D)
+   const piece={s:spot,c:shot.c,id:++this.sequence}
+   // Open space only in the touching segment. Let a matching shot rescue the last ball.
+   for(let j=i,s=piece.s+D;j<a.length&&a[j].s<s-.001;j++,s+=D)a[j].s=s
+   a.splice(i,0,piece)
+   if(!this.check(i,1)){
+     this.streak=0;this.emit('stick',{...this.path.pos(piece.s),c:piece.c})
+   }
+ }
+ check(i,depth){
+   const a=this.chain,c=a[i].c
+   let l=i,r=i
+   while(l>0&&a[l-1].c===c&&a[l].s-a[l-1].s<=D+.01&&a[l-1].s>=0)l--
+   while(r<a.length-1&&a[r+1].c===c&&a[r+1].s-a[r].s<=D+.01)r++
+   if(r-l<2)return false
+   this.pop(a.slice(l,r+1),depth,'match')
+   return true
+ }
+ pop(group,depth,type){
+   const dead=new Set(group)
+   const a=this.chain
+   const points=group.map(b=>({...this.path.pos(b.s),c:b.c}))
+   for(let i=1;i<a.length;i++)if(dead.has(a[i-1])&&!dead.has(a[i]))a[i].depth=depth+1
+   this.chain=a.filter(b=>!dead.has(b))
+   if(depth===1)this.success++
+   this.streak=this.elapsed-this.lastScore<4?this.streak+1:1
+   this.best=Math.max(this.best,this.streak);this.lastScore=this.elapsed
+   const gain=Math.round(100*group.length*(1+.17*Math.min(this.streak-1,8)+.45*(depth-1)))
+   this.score+=gain
+   this.cleared=Math.max(this.cleared,this.wave*this.spec.count-this.chain.length)
+   this.energy+=type==='match'?group.length+(depth-1)*3:0
+   if(this.energy>=32){
+     this.energy-=32
+     const min=Math.min(...this.charges),k=this.charges.indexOf(min)
+     if(min<3){this.charges[k]++;this.emit('refill',{k})}
+   }
+   if(this.head&&this.head.s<D&&this.chain.length>1){
+     const shift=Math.min(D*4,(this.chain.length-1)*D)-this.head.s
+     for(const b of this.chain)b.s+=shift
+   }
+   if(this.head&&this.streak>1){
+     const recoil=Math.min(Math.max(0,this.head.s-2*D),Math.min(12,this.streak*2)+(depth>1?18:0))
+     for(const b of this.chain)b.s-=recoil
+   }
+   this.hitStop=depth>1?.075:.038
+   this.emit('pop',{points,gain,depth,type,combo:this.streak})
+   if(!this.chain.length){
+     this.wait=.9;this.shot=null;this.emit('clear')
+   }else this.refresh()
+ }
+ move(dt){
+   const a=this.chain
+   const fast=this.spec.current&&this.elapsed%13>9
+   this.current=fast?1:0
+   const pace=this.frozen>0?0:this.spec.pace*(fast?1.55:1)
+   let speed=pace, start=0
+   // A free front segment snaps back if its rear matches the following group.
+   // Otherwise the rear group catches up. Re-check joins for cascading matches.
+   for(let i=1;i<=a.length;i++){
+     if(i<a.length&&a[i].s-a[i-1].s<=D+.001)continue
+     const end=i-1, left=a[start-1], first=a[start]
+     if(left){
+       const gap=first.s-left.s-D
+       speed=first.c===left.c&&left.s>=0?-360:0
+       if(gap+speed*dt<=.002){
+         const shift=left.s+D-first.s
+         for(let j=start;j<=end;j++)a[j].s+=shift
+         const depth=first.depth||2;delete first.depth
+         if(first.c===left.c&&this.check(start,depth))return
+         start=i;continue
+       }
+     }else if(i<a.length&&pace>0&&(a[i-1].c!==a[i].c||a[i-1].s<0))speed+=Math.min(98,(a[i].s-a[i-1].s-D)*2+28)
+     for(let j=start;j<=end;j++)a[j].s+=speed*dt
+     start=i
+   }
+ }
+ updateDanger(){this.danger=!!this.head&&this.path.len-this.head.s<155}
+ step(dt){
+   if(this.status!=='play')return
+   if(this.hitStop>0){this.hitStop-=dt;return}
+   if(this.wait>0){
+     this.wait-=dt
+     if(this.wait<=0){
+       this.wait=0
+       if(this.wave===this.spec.waves){this.status='won';this.emit('won')}
+       else{this.loadWave();this.emit('wave',{wave:this.wave})}
+     }
+     return
+   }
+   this.elapsed+=dt
+   this.frozen=Math.max(0,this.frozen-dt)
+   this.fireDelay=Math.max(0,this.fireDelay-dt)
+   if(this.elapsed-this.lastScore>4)this.streak=0
+   this.move(dt)
+   if(this.shot&&this.chain.length){
+     const s=this.shot, to=s.d+dt*1070,hit=this.trace(s.angle,s.d,to)
+     if(hit){
+       this.shot=null
+       this.impact(hit,s)
+     }else if(to>610){
+       this.shot=null;this.streak=0;this.emit('miss')
+     }else s.d=to
+   }
+   this.updateDanger()
+   if(this.head&&this.head.s>=this.path.len){
+     this.status='lost';this.emit('lost')
+   }
+ }
+}
+const api={Game,config,seas,shapes,makePath,W,H,D,TOTAL,TAU,clamp}
+if(typeof module!=='undefined')module.exports=api
+else root.Coral=api
+})(globalThis)

@@ -1,0 +1,284 @@
+'use strict'
+const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll(q))
+const {W,H,TOTAL,Game,seas}=Coral
+const nativeApp=location.hostname==='appassets.androidplatform.net'
+const repo='https://github.com/Devilzhu1985/coral-pop'
+const apk=repo+'/releases/latest/download/Coral-Pop.apk'
+const key='coralpop-save-1'
+const settings={level:1,open:1,stars:{},high:{},endless:0,music:true,fx:true,buzz:true,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
+try{Object.assign(settings,JSON.parse(localStorage.getItem(key)||'{}'))}catch{}
+function save(){try{localStorage.setItem(key,JSON.stringify(settings))}catch{}}
+const board=$('#board'),panel=$('#panel'),overlay=$('#overlay')
+const scale=Math.min(3,Math.max(1.6,window.devicePixelRatio*board.clientWidth/W))
+board.width=Math.round(W*scale);board.height=Math.round(H*scale)
+const music=new Audio('./assets/lagoon.mp3')
+music.loop=true;music.volume=.27
+let ac,unlocked=false
+function unlock(){
+ if(!unlocked)unlocked=true
+ try{
+   if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)()
+   if(ac.state==='suspended')ac.resume()
+ }catch{}
+ setAudio()
+}
+function setAudio(){
+ if(unlocked&&settings.music&&!document.hidden&&!modal&&game?.active){
+   if(music.paused)music.play().catch(()=>{})
+ }else music.pause()
+}
+// Short pitch envelopes create the launch, glass tap and bubble transients.
+function blip(from,to,duration,volume=.1,delay=0,wave='sine'){
+ if(!ac||!settings.fx||ac.state!=='running')return
+ const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+delay
+ o.type=wave;o.frequency.setValueAtTime(from,t);o.frequency.exponentialRampToValueAtTime(to,t+duration)
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(volume,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+duration)
+ o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+duration+.01)
+}
+function buzz(ms){if(settings.buzz&&navigator.vibrate&&navigator.userActivation?.hasBeenActive)navigator.vibrate(ms)}
+let game,stage,modal='',last=0,acc=0,pressed=null,shown=0,displayTip='',mapPage=0,endlessBase=0,installEvent
+let toastUntil=0,flashTimer=0
+const title=s=>'<h1 id="title">'+s+'</h1>'
+const btn=(action,str,cls='secondary')=>'<button class="'+cls+'" data-act="'+action+'">'+str+'</button>'
+const svg=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>'
+const stars=n=>'<div class="stars" aria-label="'+n+' 星">'+[1,2,3].map(i=>'<svg class="'+(n>=i?'lit':'')+'"><use href="#star"/></svg>').join('')+'</div>'
+const tools=['爆破弹','冰封','彩虹弹']
+function announce(s,seconds=1.3){
+ $('#banner').textContent=s;$('#banner').classList.add('show')
+ toastUntil=performance.now()+seconds*1000
+}
+function flash(){
+ if(!settings.motion)return
+ const f=$('#flash');f.classList.remove('go');void f.offsetWidth;f.classList.add('go')
+ clearTimeout(flashTimer);flashTimer=setTimeout(()=>f.classList.remove('go'),260)
+}
+function effects(name,v){
+ switch(name){
+   case 'shot':blip(490,120,.13,.15);blip(250,850,.11,.052,.018);break
+   case 'swap':case 'arm':blip(340,830,.095);blip(520,1240,.083,.05,.06);break
+   case 'stick':blip(265,170,.09,.1,0,'triangle');break
+   case 'pop':{
+     stage.burst(v)
+     const pitch=540+Math.min(v.combo,10)*54
+     const boom=v.type!=='match'||v.depth>1
+     if(boom){flash();blip(165,39,.4,.28,0,'triangle')}
+     for(let i=0;i<Math.min(7,v.points.length);i++)blip(pitch+i*53,pitch*1.83+i*83,.15,.11,i*.038)
+     buzz(boom?32:13)
+     break
+   }
+   case 'freeze':flash();blip(380,2640,.49,.1);buzz(20);break
+   case 'refill':announce(tools[v.k]+' +1');break
+   case 'wave':announce('第 '+v.wave+' 波');break
+   case 'clear':blip(550,1650,.37,.14);flash();break
+   case 'won':
+     if(game.infinite){
+       settings.endless=Math.max(settings.endless,game.score+endlessBase)
+     }else{
+       const n=game.spec.level
+       settings.open=Math.max(settings.open,Math.min(n+1,TOTAL))
+       settings.stars[n]=Math.max(game.stars,settings.stars[n]||0)
+       settings.high[n]=Math.max(game.score,settings.high[n]||0)
+       settings.level=n===settings.open-1?settings.open:n
+     }
+     save();blip(620,1840,.44,.12);finish(true);break
+   case 'lost':
+     if(game.infinite){settings.endless=Math.max(settings.endless,game.score+endlessBase);save()}
+     blip(380,59,.59,.19,0,'triangle');buzz(75);finish(false);break
+ }
+}
+function load(n,infinite=false,round=1){
+ if(!infinite){settings.level=n;save()}
+ if(round===1)endlessBase=0
+ game=new Game(n,effects,infinite,round)
+ stage=new Art.Stage(board,game);stage.reduce=!settings.motion
+ shown=0;acc=0;pressed=null;displayTip=''
+ $('#level').textContent=infinite?'无尽 '+round:'第 '+n+' 关'
+ $('#water').style.filter='hue-rotate('+[0,-22,19,-43,40,-9,57,-32][game.spec.chapter%8]+'deg)'
+ $('#banner').classList.remove('show')
+ resume();renderUI(0);stage.draw(0)
+}
+function renderUI(dt){
+ const g=game, s=g.spec
+ const delta=g.score+endlessBase-shown
+ if(delta>0)shown+=Math.min(delta,Math.ceil(delta*dt*12))
+ const formatted=shown.toLocaleString('en-US')
+ if($('#score').textContent!==formatted)$('#score').textContent=formatted
+ const f=Math.round(100*g.progress)
+ if($('#bar').getAttribute('aria-valuenow')!==String(f)){
+   $('#bar').setAttribute('aria-valuenow',f);$('#fill').style.width=f+'%'
+ }
+ let msg=''
+ if(g.wait>0)msg='清空！'
+ else if(g.power>=0)msg=g.power===0?'爆破弹 · 射击炸开一片':'彩虹弹 · 射击清除整条轨道的同色珠'
+ else if(g.frozen>0)msg='冰封中 · '+g.frozen.toFixed(1)+' 秒'
+ else if(g.danger)msg='小心！别让弹珠掉进漩涡'
+ else if(g.status==='ready'&&s.level===1)msg=svg('hand')+'按住瞄准，松开发射 · 点章鱼换珠'
+ else if(g.status==='ready'&&s.level===2)msg='相邻 3 颗同色珠即可消除'
+ else if(g.status==='ready'&&s.level===3)msg='两端同色会吸在一起，触发连消'
+ else if(g.status==='ready'&&s.level===4)msg='点下方道具试试，每关都会补充'
+ else if(g.streak>1)msg='连击 ×'+g.streak+'　·　继续消除！'
+ else if(g.current)msg='洋流加速！'
+ else if(g.status==='ready')msg=s.sea+'　·　'+s.shape+(s.current?'　·　变速':'')
+ else msg=(s.waves>1?'第 '+g.wave+' / '+s.waves+' 波':'第 '+s.level+' 关')+'　·　剩余 '+g.chain.length+' 颗'
+ if(msg!==displayTip){
+   displayTip=msg
+   $('#tip').innerHTML=msg;$('#tip').classList.toggle('alert',g.danger||g.streak>1)
+ }
+ if(toastUntil&&performance.now()>toastUntil){$('#banner').classList.remove('show');toastUntil=0}
+ powerButtons.forEach((b,k)=>{
+   if(b.querySelector('b').textContent!==String(g.charges[k]))b.querySelector('b').textContent=g.charges[k]
+   const disabled=!g.charges[k]||(k===1&&g.frozen>0)||g.wait>0
+   if(b.disabled!==disabled)b.disabled=disabled
+   if(b.getAttribute('aria-pressed')!==String(g.power===k))b.setAttribute('aria-pressed',g.power===k)
+ })
+}
+function loop(now){
+ const dt=Math.min((now-last)/1000,.065);last=now
+ if(!modal&&!document.hidden){
+   acc+=dt
+   while(acc>=1/120&&!modal){game.step(1/120);acc-=1/120}
+   stage.draw(dt);renderUI(dt)
+ }
+ requestAnimationFrame(loop)
+}
+function show(type,html){
+ modal=type;pressed=null;stage.aiming=false;setAudio()
+ overlay.hidden=false;panel.innerHTML=html;panel.scrollTop=0
+ $('#app').inert=true
+}
+function resume(){
+ modal='';overlay.hidden=true;panel.innerHTML='';$('#app').inert=false
+ last=performance.now();acc=0;setAudio()
+}
+function closePanel(){if(game.active)resume();else finish(game.status==='won')}
+function settingsPage(){
+ if(!game.active)return
+ const options=[['music','音乐'],['fx','音效'],['motion','动效']]
+ if(navigator.vibrate)options.push(['buzz','震动'])
+ show('pause',title('珊瑚弹珠')+'<small>'+(game.infinite?'无尽潮汐 '+game.round:'第 '+game.spec.level+' 关')+' · '+game.spec.sea+' · '+game.spec.shape+'</small>'+
+   '<div class="toggles">'+options.map(([k,s])=>btn('toggle-'+k,s+'<i></i>','toggle'+(settings[k]?' on':''))).join('')+'</div>'+
+   btn('resume','继续游戏','primary')+'<div class="actions">'+btn('restart','重新开始')+btn('map','选择关卡')+'</div>'+
+   btn('help','玩法说明','text')+btn('install',nativeApp?'检查更新':'安装到手机','text'))
+}
+function help(){
+ show('help',title('潜水指南')+'<div class="guide"><p><b>瞄准同色珠</b>　点击发射，或按住拖动看落点，松开发射。金圈里是当前弹珠，点小章鱼可和备用珠互换。</p><p><b>回弹连消</b>　相邻 3 颗以上同色珠会消除。缺口两端同色会互相吸引，4 秒内接着消除可叠加连击分。清空所有波次就能过关。</p><p><b>道具</b>　爆破弹炸开附近弹珠，冰封暂停推进 6 秒，彩虹弹清空轨道上击中的颜色。再点一次可取消装填。每关重置，连续消除还能补充。</p><p><b>保卫珊瑚</b>　弹珠进入紫色漩涡就会失败。金色进度星指示剩余任务，连消越多，结算星级越高。</p></div>'+btn('pause','知道了','primary'))
+}
+function install(){
+ let note=nativeApp?'当前版本 v'+(window.androidVersion||'1.0.0')+' · 离线版<br>安装新版时选择更新，保留原应用和进度。':'网页进度保存在当前浏览器中，和安卓版分开保存。'
+ show('install',title(nativeApp?'版本与更新':'安装到手机')+'<p>'+note+'</p>'+
+   '<a class="primary" href="'+(nativeApp?'coralpop://check':apk)+'">'+(nativeApp?'检查更新':'下载 Android 安装包')+'</a>'+
+   (nativeApp?'<a class="secondary" href="'+repo+'/releases/latest">打开发布页</a>':(installEvent?btn('pwa','安装离线网页版'):'')+'<p>iPhone 请用 Safari 打开，点分享，选择「添加到主屏幕」。Android 也可在浏览器菜单选择「安装应用」。</p><small id="offline">在线打开一次即可缓存游戏</small>')+
+   btn('pause','返回','text'))
+ if(!nativeApp&&navigator.serviceWorker)navigator.serviceWorker.ready.then(()=>{if($('#offline'))$('#offline').textContent='离线游戏资源已准备好'})
+}
+function map(page){
+ mapPage=page
+ const earned=Object.values(settings.stars).reduce((x,y)=>x+y,0)
+ let list=''
+ for(let i=1;i<=12;i++){
+   const n=page*12+i,locked=n>settings.open
+   list+='<button class="cell '+(n===settings.level?'chosen':'')+'" data-act="level-'+n+'" '+(locked?'disabled':'')+'>'+n+(locked?'':stars(settings.stars[n]||0))+'</button>'
+ }
+ show('map',title('海域地图')+btn('close','×','close')+'<small>收集星星　'+earned+' / 288</small>'+
+ '<div class="book"><button class="arrow" data-act="prev" aria-label="上一海域" '+(page?'':'disabled')+'>‹</button>'+(page+1)+' · '+seas[page]+'<button class="arrow" data-act="next" aria-label="下一海域" '+(page<7?'':'disabled')+'>›</button></div>'+
+ '<div class="map">'+list+'</div>'+btn('endless','无尽潮汐 · 最高 '+settings.endless,'primary')+btn('close','返回游戏','text'))
+}
+function finish(win){
+ const g=game,n=g.spec.level,last=n===TOTAL&&!g.infinite
+ const lead=g.infinite?'无尽潮汐 · 第 '+g.round+' 轮':'第 '+n+' 关 · '+g.spec.sea
+ const record=g.infinite?settings.endless:settings.high[n]||0
+ show('result',title(win?(last?'八海全通！':'潮汐大捷！'):'弹珠落入漩涡')+'<small>'+lead+'</small>'+
+ (win?'<div class="win">'+stars(g.stars)+'</div>':'<img class="mascot" src="./assets/momo.webp" alt="">')+
+ '<div class="big">'+(g.score+endlessBase).toLocaleString('en-US')+'</div><div class="tally"><div>最高连击<b>×'+g.best+'</b></div><div>最佳分数<b>'+record+'</b></div></div>'+
+ (win?btn('advance',last?'挑战无尽潮汐':g.infinite?'继续挑战':'下一关','primary'):btn('restart','再来一次','primary'))+
+ '<div class="actions">'+btn('map','选择关卡')+(win?btn('restart',g.infinite?'重新挑战':'重玩本关'):'')+'</div>')
+}
+function act(a){
+ const [kind,id]=a.split('-')
+ switch(kind){
+   case 'pause':settingsPage();break
+   case 'resume':resume();break
+   case 'close':closePanel();break
+   case 'toggle':
+     settings[id]=!settings[id];save()
+     document.body.classList.toggle('reduce',!settings.motion);stage.reduce=!settings.motion
+     settingsPage();break
+   case 'restart':load(game.infinite?1:game.spec.level,game.infinite);break
+   case 'help':help();break
+   case 'install':install();break
+   case 'pwa':installEvent?.prompt();installEvent=null;settingsPage();break
+   case 'map':map(Math.floor((settings.level-1)/12));break
+   case 'prev':map(mapPage-1);break
+   case 'next':map(mapPage+1);break
+   case 'level':if(+id<=settings.open)load(+id);break
+   case 'endless':load(1,true);break
+   case 'advance':
+     if(game.infinite){endlessBase+=game.score;load(1,true,game.round+1)}
+     else if(game.spec.level===TOTAL)load(1,true)
+     else load(game.spec.level+1)
+ }
+}
+panel.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(!b||b.disabled)return
+ unlock();act(b.dataset.act);blip(510,690,.065,.064)
+})
+$('#pause').onclick=()=>{unlock();settingsPage()}
+$('#levels').onclick=()=>{unlock();map(Math.floor((settings.level-1)/12))}
+const powerButtons=$$('.boost')
+powerButtons.forEach((b,i)=>b.onclick=()=>{unlock();game.use(i)})
+function aim(e){
+ const rect=board.getBoundingClientRect()
+ const x=(e.clientX-rect.left)*W/rect.width-game.center.x,y=(e.clientY-rect.top)*H/rect.height-game.center.y
+ if(Math.hypot(x,y)<52||Math.hypot(x,y-(Math.sin(game.angle)>.69?-57:57))<20)return false
+ game.angle=Math.atan2(y,x)
+ return true
+}
+board.addEventListener('pointerdown',e=>{
+ if(modal||pressed!==null||e.button!==0||!game.active)return
+ e.preventDefault();unlock()
+ pressed=e.pointerId;board.setPointerCapture(pressed)
+ stage.aiming=aim(e)
+})
+board.addEventListener('pointermove',e=>{
+ if(modal||!game.active)return
+ if(e.pointerId===pressed)stage.aiming=aim(e)
+ else if(pressed===null&&e.pointerType==='mouse'&&game.status==='play')aim(e)
+})
+board.addEventListener('pointerup',e=>{
+ if(e.pointerId!==pressed||modal)return
+ if(aim(e))game.shoot()
+ else if(!stage.aiming)game.swap()
+ pressed=null;stage.aiming=false
+})
+board.addEventListener('pointercancel',()=>{pressed=null;stage.aiming=false})
+board.oncontextmenu=e=>e.preventDefault()
+function back(){
+ if(!modal&&game.active)settingsPage()
+ else if(['help','install'].includes(modal))settingsPage()
+ else if(modal!=='result')closePanel()
+ else map(Math.floor((settings.level-1)/12))
+}
+window.coralBack=back
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape')back()
+ if(modal||e.repeat||e.target.closest('button,a'))return
+ unlock()
+ if(e.code==='Space'){e.preventDefault();game.swap()}
+ else if(e.key==='Enter')game.shoot()
+ else if('123'.includes(e.key))game.use(+e.key-1)
+})
+function background(){
+ if(game.status==='play'&&!modal)settingsPage()
+ music.pause()
+}
+window.coralPause=background
+document.addEventListener('visibilitychange',()=>{if(document.hidden)background();else setAudio()})
+window.addEventListener('pagehide',background)
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e})
+if(!nativeApp&&'serviceWorker' in navigator&&location.protocol!=='file:'){
+ navigator.serviceWorker.register('./sw.js').catch(()=>{})
+}
+document.body.classList.toggle('reduce',!settings.motion)
+load(settings.level)
+requestAnimationFrame(loop)
