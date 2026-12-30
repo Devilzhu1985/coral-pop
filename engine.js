@@ -98,6 +98,11 @@ class Game {
    this.updateDanger()
  }
  get head(){return this.chain[this.chain.length-1]}
+ get remaining(){return this.head?Math.max(0,this.path.len-this.head.s):Infinity}
+ get pressure(){
+   if(this.status!=='play'||this.wait>0||this.frozen>0)return 0
+   return clamp(1-this.remaining/(6*D),0,1)
+ }
  get progress(){return Math.min(1,this.cleared/(this.spec.count*this.spec.waves))}
  get stars(){return 1+(this.score>=this.spec.count*this.spec.waves*130)+(this.score>=this.spec.count*this.spec.waves*178)}
  visible(b){
@@ -157,10 +162,17 @@ class Game {
    }
    return best
  }
+ // End a miss where the pearl touches the visible waterline.
+ edge(angle=this.angle){
+   const x=Math.cos(angle),y=Math.sin(angle),o=this.center,r=D/2
+   const tx=(x>0?W-r-o.x:o.x-r)/Math.abs(x)
+   const ty=(y>0?H-r-o.y:o.y-r)/Math.abs(y)
+   return Math.min(tx,ty)
+ }
  shoot(angle=this.angle){
    if(!this.active||this.wait||this.shot||this.fireDelay>0)return false
    this.status='play';this.angle=angle
-   this.shot={angle,c:this.ammo,power:this.power,d:54}
+   this.shot={angle,c:this.ammo,power:this.power,d:54,edge:this.edge(angle)}
    if(this.power>=0){this.charges[this.power]--;this.power=-1}
    else{this.ammo=this.next;this.next=this.pick(this.rand()<.42,this.ammo)}
    this.fireDelay=.18;this.fired++
@@ -186,7 +198,7 @@ class Game {
    for(let j=i,s=piece.s+D;j<a.length&&a[j].s<s-.001;j++,s+=D)a[j].s=s
    a.splice(i,0,piece)
    if(!this.check(i,1)){
-     this.streak=0;this.emit('stick',{...this.path.pos(piece.s),c:piece.c})
+     this.streak=0;this.emit('stick',{...this.path.pos(piece.s),c:piece.c,fromX:hit.x,fromY:hit.y,id:piece.id})
    }
  }
  check(i,depth){
@@ -275,12 +287,13 @@ class Game {
    if(this.elapsed-this.lastScore>4)this.streak=0
    this.move(dt)
    if(this.shot&&this.chain.length){
-     const s=this.shot, to=s.d+dt*1070,hit=this.trace(s.angle,s.d,to)
+     const s=this.shot,to=Math.min(s.edge,s.d+dt*1070),hit=this.trace(s.angle,s.d,to)
      if(hit){
        this.shot=null
        this.impact(hit,s)
-     }else if(to>610){
-       this.shot=null;this.streak=0;this.emit('miss')
+     }else if(to>=s.edge){
+       this.shot=null;this.streak=0
+       this.emit('miss',{...s,d:to,x:this.center.x+Math.cos(s.angle)*to,y:this.center.y+Math.sin(s.angle)*to})
      }else s.d=to
    }
    this.updateDanger()

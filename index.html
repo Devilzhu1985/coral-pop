@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#063656">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="珊瑚弹珠">
-<meta name="description" content="和小章鱼一起穿越 8 片海域。瞄准、换珠、连消，挑战 96 关和无尽潮汐。">
+<meta name="description" content="穿越 8 片海域。瞄准、换珠、连消，挑战 96 关和无尽潮汐。">
 <title>珊瑚弹珠 · Coral Pop</title>
 <link rel="icon" href="./assets/icon-192.png">
 <link rel="apple-touch-icon" href="./assets/icon-192.png">
@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<div id="water"></div>
+<div id="water"></div><div id="warning" aria-hidden="true"></div>
 <svg xmlns="http://www.w3.org/2000/svg" class="defs" aria-hidden="true">
  <symbol id="pauseIcon" viewBox="0 0 32 32"><rect x="6" y="4" width="7" height="24" rx="2.4"/><rect x="19" y="4" width="7" height="24" rx="2.4"/></symbol>
  <symbol id="levelsIcon" viewBox="0 0 32 32"><rect x="3" y="3" width="11" height="11" rx="3"/><rect x="18" y="3" width="11" height="11" rx="3"/><rect x="3" y="18" width="11" height="11" rx="3"/><rect x="18" y="18" width="11" height="11" rx="3"/></symbol>
@@ -31,14 +31,14 @@
    <button class="round" id="levels" aria-label="选择关卡"><svg><use href="#levelsIcon"/></svg></button>
  </header>
  <div id="field">
-    <canvas width="1260" height="1650" id="board" aria-label="弹珠轨道，按住瞄准，松开发射，点击章鱼换珠"></canvas>
+    <canvas width="1260" height="1650" id="board" aria-label="弹珠轨道，按住瞄准，松开发射，点击头像换珠"></canvas>
     <div id="banner" role="status"></div>
  </div>
  <div id="tip"></div>
  <nav id="powers" aria-label="道具">
-   <button class="boost" data-k="0"><span class="orb"><i></i><b>1</b></span><span>爆破弹</span></button>
-   <button class="boost" data-k="1"><span class="orb"><i></i><b>1</b></span><span>冰封</span></button>
-   <button class="boost" data-k="2"><span class="orb"><i></i><b>1</b></span><span>彩虹弹</span></button>
+   <button class="boost" data-k="0"><span class="orb"><img alt="" src="./assets/tools.webp" draggable="false"><b>1</b></span><span>爆破弹</span></button>
+   <button class="boost" data-k="1"><span class="orb"><img alt="" src="./assets/tools.webp" draggable="false"><b>1</b></span><span>冰封</span></button>
+   <button class="boost" data-k="2"><span class="orb"><img alt="" src="./assets/tools.webp" draggable="false"><b>1</b></span><span>彩虹弹</span></button>
  </nav>
  <div id="flash"></div>
 </main>

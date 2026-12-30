@@ -22,6 +22,21 @@ function simpleTests(){
    assert.equal(z.charges[k],0)
    if(k===2)assert(!z.chain.some(o=>o.s>0&&o.c===c))
  }
+ // Waterline splashes must end at the visible rim, without blocking the next shot.
+ for(const angle of [Math.PI,2.6,-2.95]){
+   const events=[]
+   const m=new Game(1,(name,p)=>{if(name==='miss')events.push(p)})
+   assert(!m.trace(angle))
+   m.streak=4
+   const n=m.chain.length
+   assert(m.shoot(angle))
+   step(m,.205)
+   assert.equal(events.length,1)
+   const {x,y}=events[0]
+   assert(Math.abs(Math.min(x,y,420-x,550-y)-D/2)<.01)
+   assert.equal(m.chain.length,n);assert.equal(m.score,0);assert.equal(m.streak,0)
+   assert(m.shoot(angle))
+ }
  let l=new Game()
  l.shoot(2.9);step(l,130);assert.equal(l.status,'lost')
 }

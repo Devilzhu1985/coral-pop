@@ -104,6 +104,28 @@ const Art=(()=>{
    }
    return ctx.canvas
  }
+ function drawDanger(c,path,heat,beat){
+   if(!heat)return
+   const p=path.pos(path.len)
+   const col=heat>.52?'#ff361f':'#ff9015'
+   c.save()
+   const r=66+beat*13
+   const glow=stops(c.createRadialGradient(p.x,p.y,6,p.x,p.y,r),col+'ca',col+'67',col+'00')
+   circle(c,p.x,p.y,r,glow)
+   c.lineCap='round';c.lineJoin='round'
+   c.beginPath()
+   for(let i=0;i<192;i+=2){
+     const pt=path.pos(path.len-i)
+     c.lineTo(pt.x,pt.y)
+   }
+   c.globalAlpha=.34+heat*.35+beat*.25
+   c.lineWidth=42;c.strokeStyle=col;c.stroke()
+   c.lineWidth=37;c.strokeStyle='#661b32';c.stroke()
+   c.setLineDash([5,10]);c.lineWidth=3.2;c.strokeStyle='#ffed9c';c.stroke()
+   c.setLineDash([])
+   circle(c,p.x,p.y,33+beat*6,null,'#ffcf5c',2+beat)
+   c.restore()
+ }
  function portal(c,p,isEnd,t,danger){
    const hot=isEnd&&danger
    c.save();c.translate(p.x,p.y)
@@ -131,13 +153,82 @@ const Art=(()=>{
    c.strokeStyle='#022648';c.lineJoin='round';c.lineWidth=size*.2
    c.strokeText(str,x,y+1);c.fillStyle=color;c.fillText(str,x,y);c.restore()
  }
+ function bead(c,x,y,r,tint){
+   circle(c,x,y,r,tint+'40','#aeffffc9',.9)
+   circle(c,x-r*.3,y-r*.37,r*.28,'#ffffff')
+ }
+ // Taper the wake to the muzzle. After a miss the tail catches up with the ripple.
+ function wake(c,x,y,s,age){
+   const hue=s.power===0?'#ffa637':s.power===2?'#f79bff':palettes[s.c][0]
+   const w=Math.min(82,s.d-58)*(1-age)
+   if(w<3)return
+   c.save();c.translate(x,y);c.rotate(s.angle)
+   c.globalAlpha=1-age
+   const g=stops(c.createLinearGradient(-w,0,0,0),hue+'00',hue+'73',hue+'d9','#ffffffeb')
+   c.fillStyle=g
+   c.beginPath();c.moveTo(-w,0)
+   c.quadraticCurveTo(-w*.43,-2,-3,-13)
+   c.lineTo(-3,13);c.quadraticCurveTo(-w*.43,3,-w,0);c.fill()
+   c.lineWidth=1.6;c.strokeStyle='#deffffac';c.lineCap='round'
+   for(const dir of [-1,1]){
+     c.beginPath();c.moveTo(-w*.76,dir*3);c.quadraticCurveTo(-w*.3,dir*4,-6,dir*10);c.stroke()
+   }
+   for(let j=0;j<6;j++){
+     const f=(s.d*.003+j*.373)%1
+     bead(c,-w*f,(j%2===0?1:-1)*(7+6*f+Math.sin(f*6+j)*3),1.2+(1-f)*1.6,hue)
+   }
+   c.restore()
+ }
+ function splash(c,s,reduce){
+   const t=s.age,progress=clamp(t/.45,0,1)
+   const hue=s.power===0?'#ffb14b':s.power===2?'#fc9eff':palettes[s.c][0]
+   if(!reduce&&t<.13)wake(c,s.x,s.y,s,t/.13)
+   c.save();c.translate(s.x,s.y);c.rotate(s.angle)
+   if(t<.097){
+     const k=t/.097
+     c.globalAlpha=1-k*k
+     c.save();c.scale(1-.9*k,1+.22*Math.sin(k*Math.PI)-.9*k*k)
+     c.rotate(-s.angle)
+     if(s.power>=0)power(c,s.power,0,0,36)
+     else orb(c,s.c,0,0,32)
+     c.restore()
+   }
+   // Two travelling pressure arcs and an inward spray, distinct from a scoring pop.
+   for(let i=0;i<(reduce?1:2);i++){
+     const u=clamp((t-.05*i)/.33,0,1)
+     if(u===0||u===1)continue
+     const r=9+(reduce?10:33)*(1-(1-u)**3)
+     c.globalAlpha=(1-u)**1.55
+     c.beginPath();c.ellipse(3,0,r*.82,r,0,Math.PI*.32,Math.PI*1.68)
+     c.strokeStyle=i?'#d5ffff':hue;c.lineWidth=(i?3:5)*(1-u)+.6;c.stroke()
+   }
+   if(!reduce)for(let i=0;i<13;i++){
+     const u=clamp(t/(.26+.18*(i%4)/3),0,1)
+     if(u>=1)continue
+     const angle=(i-6)*.256+.05*Math.sin(i*11)
+     const d=10+(22+26*(.5+.5*Math.sin(i*8.21)))*(1-(1-u)**2)
+     const up=19*progress*progress
+     const x=-d*Math.cos(angle)-up*Math.sin(s.angle),y=d*Math.sin(angle)-up*Math.cos(s.angle)
+     c.globalAlpha=1-u*u
+     const r=(1.9+i%3)*(1-u*.5)
+     if(i%3===0)bead(c,x,y,r,hue)
+     else{
+       c.beginPath();c.ellipse(x,y,r*(2.8-2*u),r*.58,-angle,0,TAU)
+       c.fillStyle=i%2?'#c4fbff':hue;c.fill()
+     }
+   }
+   c.restore()
+ }
  class Stage{
    constructor(el,g){
      this.c=el.getContext('2d')
      this.board=makeTrack(g.path);this.game=g
      this.sparks=[];this.words=[];this.rings=[];this.shake=0;this.punch=0;this.time=0
-     this.angle=g.angle;this.aiming=false;this.move=true;this.reduce=false
+     this.aiming=false;this.reduce=false;this.beat=0;this.swirl=0;this.splashes=[];this.landing=null;this.kick=0;this.kickAngle=g.angle
    }
+   launch(s){this.kick=1;this.kickAngle=s.angle}
+   miss(s){this.splashes.push({...s,age:0})}
+   stick(s){this.landing={...s,age:0}}
    burst({points,gain,depth,type,combo}){
      const n=points.length
      const mid=points[n>>1]
@@ -165,7 +256,12 @@ const Art=(()=>{
      if(this.shake)c.translate(this.shake*(2*Math.random()-1),this.shake*(2*Math.random()-1))
      c.drawImage(this.board,0,0,W,H)
      portal(c,path.pos(0),false,t,false)
-     portal(c,path.pos(path.len),true,t,g.danger)
+     const heat=g.pressure
+     this.beat=Math.max(0,this.beat-dt*3.7)
+     const pulse=this.reduce?0:this.beat*this.beat
+     this.swirl+=dt*(this.reduce?1:1+heat*2.95)
+     drawDanger(c,path,heat,pulse)
+     portal(c,path.pos(path.len),true,this.swirl,heat>.38)
      if(!this.reduce)for(let i=0;i<22;i++){
        const px=12+(i*71)%398+Math.sin(t+i)*7,py=H-((t*12+i*131)%H)
        if(i%5===1){
@@ -173,7 +269,7 @@ const Art=(()=>{
        }else circle(c,px,py,.85+i%3*.33,'#8affff95')
      }
      const {angle:a}=g,dx=Math.cos(a),dy=Math.sin(a)
-     const hit=g.trace(),guide=hit?.dist??400
+     const hit=g.trace(),guide=hit?.dist??g.edge(a)
      const focus=this.aiming||g.status==='ready'
      if(!g.wait&&!g.shot&&g.active){
        c.save();c.globalAlpha=focus?1:.52
@@ -186,7 +282,16 @@ const Art=(()=>{
      for(let b of g.chain){
        if(b.s<-1)continue
        const p=path.pos(b.s)
-       orb(c,b.c,p.x,p.y,D*clamp((b.s+15)/24,.32,1))
+       const landing=this.landing
+       let size=1
+       if(!this.reduce&&landing?.id===b.id){
+         const u=clamp(landing.age/.125,0,1),k=(1-u)**3
+         p.x+=(landing.fromX-p.x)*k;p.y+=(landing.fromY-p.y)*k
+         size+=.11*Math.sin(u*Math.PI)
+         circle(c,p.x,p.y,16+u*10,null,'rgba(205,255,255,'+(1-u)*.82+')',2)
+       }
+       orb(c,b.c,p.x,p.y,D*size*clamp((b.s+15)/24,.32,1))
+       if(heat&&b===g.head)circle(c,p.x,p.y,17.5+pulse*3,null,heat>.52?'#ff643c':'#ffcb36',2.4)
        if(g.frozen>0)circle(c,p.x,p.y,15,'#8cffff35','#b1ffff',1.6)
      }
      if(hit&&focus&&!g.wait&&!g.shot&&g.active){
@@ -200,21 +305,31 @@ const Art=(()=>{
      circle(c,0,0,56,'#0524438c','#65f6ff85',1.5)
      c.save();c.rotate(t*.34);c.setLineDash([1,9]);c.lineCap='round'
      circle(c,0,0,59,null,'#aafffcbc',1.8);c.restore()
-     const recoil=this.reduce?0:Math.max(0,(g.fireDelay-.06)*65)
-     c.save();c.translate(-dx*recoil,sway-dy*recoil)
+     const u=clamp(1-this.kick,0,1), recoil=this.reduce?0:Math.sin(u*Math.PI*1.65)*this.kick*this.kick*15
+     c.save();c.translate(-Math.cos(this.kickAngle)*recoil,sway-Math.sin(this.kickAngle)*recoil)
      const bounce=Math.sin(this.punch/.23*Math.PI)*.11
      c.scale(1+bounce,1-bounce*.5)
      c.rotate(dx*.19+Math.sin(t*2)*.025)
-     if(hero.naturalWidth)c.drawImage(hero,-53,-52,106,106)
+     if(hero.naturalWidth)c.drawImage(hero,-55,-54,110,108)
      c.restore()
-     c.save();c.rotate(a)
+     c.save();c.rotate(a);c.translate(-recoil*.74,0)
      // Brass muzzle with a lit rim.
      circle(c,62,0,22,'#042044')
      circle(c,62,0,20.5,stops(c.createLinearGradient(43,0,82,0),'#ff9c27','#fff3b8','#ffb42e'))
      circle(c,62,0,17.8,'#092544')
      c.restore()
-     if(g.power<0)orb(c,g.ammo,62*dx,62*dy,34)
-     else power(c,g.power,62*dx,62*dy,37)
+     const reload=this.reduce?1:clamp((u-.14)*1.8,0,1)
+     const scale=1-(1-reload)**3+.11*Math.sin(Math.PI*reload)
+     const dist=62-recoil*.74-8*(1-reload)
+     if(scale>0){
+       if(g.power<0)orb(c,g.ammo,dist*dx,dist*dy,34*scale)
+       else power(c,g.power,dist*dx,dist*dy,37*scale)
+     }
+     if(!this.reduce&&u<.69){
+       c.save();c.rotate(this.kickAngle);c.globalAlpha=1-u/.69
+       c.beginPath();c.ellipse(68+22*u,0,5+10*u,15+23*u,0,0,TAU)
+       c.strokeStyle='#b3ffff';c.lineWidth=2;c.stroke();c.restore()
+     }
      const under=Math.sin(a)>.69?-1:1
      c.save();c.translate(0,under*57)
      circle(c,0,0,16,'#063660','#92f7ff',1.6);orb(c,g.next,0,0,25)
@@ -225,14 +340,19 @@ const Art=(()=>{
      c.restore()
      if(g.shot){
        const s=g.shot,ux=Math.cos(s.angle),uy=Math.sin(s.angle)
-       for(let i=6;i>=1;i--){
-         const d=s.d-i*7
-         if(d>51)circle(c,x+d*ux,y+d*uy,15-i*2,palettes[s.c][0]+'70')
-       }
        const px=x+s.d*ux,py=y+s.d*uy
-       if(s.power>=0)power(c,s.power,px,py,36)
-       else orb(c,s.c,px,py,33)
+       if(!this.reduce)wake(c,px,py,s,0)
+       c.save();c.translate(px,py);c.rotate(s.angle)
+       if(!this.reduce)c.scale(1.09,.94)
+       c.rotate(-s.angle)
+       if(s.power>=0)power(c,s.power,0,0,36)
+       else orb(c,s.c,0,0,33)
+       c.restore()
      }
+     this.kick=Math.max(0,this.kick-dt/.18)
+     for(const s of this.splashes){splash(c,s,this.reduce);s.age+=dt}
+     this.splashes=this.splashes.filter(s=>s.age<.45)
+     if(this.landing&&(this.landing.age+=dt)>.125)this.landing=null
      for(const p of this.rings){
        p.d+=dt*3.5;c.globalAlpha=clamp(1-p.d,0,1)
        circle(c,p.x,p.y,14+p.d*26,null,palettes[p.c][1],3*(1.1-p.d))
