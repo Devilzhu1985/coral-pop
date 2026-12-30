@@ -52,61 +52,160 @@ function makePath(id,chapter){
  }
  return {center,lut,len:lut.length-1,pos}
 }
-function config(level){
+function config(level,mode='normal'){
  const chapter=Math.floor((level-1)/12), section=(level-1)%12
  const layout=(section+chapter*5)%12
- const path=makePath(layout,chapter), colors=level<=2?3:level<17?4:level<49?5:6
+ const path=makePath(layout,chapter)
+ const calm=mode==='calm',hard=mode==='storm'
+ const colors=calm?(level<=2?3:level<17?4:level<49?5:6):
+    level===1&&!hard?3:level<(hard?4:9)?4:level<(hard?28:49)?5:6
  const waves=level<7?1:(section===11?3:level>60&&section%3===2?3:2)
- const count=Math.round(36+Math.min(63,level*.54)+section%4*3+(section===11?5:0))
+ const oldCount=Math.round(36+Math.min(63,level*.54)+section%4*3+(section===11?5:0))
+ const count=calm?oldCount:Math.max(oldCount,Math.ceil(path.len/D)+2+section%3)
+ const basePace=Math.min(49,10+level*.195+section%4*1.3)
+ const boss=section===11
+ const pace=calm?basePace:Math.max(basePace,level===1?25:29+section%4*1.75)+(hard?6:0)
  return {level,chapter,section,layout,path,colors,waves,count,sea:seas[chapter%8],shape:shapes[layout],
-    pace:Math.min(49,10+level*.195+section%4*1.3),current:level>=9&&(section%3===2||chapter>=4)}
+   pace,current:level>=9&&(section%3===2||chapter>=4),calm,hard,
+   gap:(hard?11:level===1?15:14)-section%4+Math.min(6,chapter*.85),
+   seconds:hard?3.8:level<=2?6:boss?4.5:5,
+   rest:hard?5:boss?6:8,push:hard||boss?4:3,
+   par:level===1?.55:colors===4?.64:colors===5?.72:.79}
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 class Game {
- constructor(level=1, emit=()=>{},infinite=false,round=1){
+ constructor(level=1, emit=()=>{},infinite=false,round=1,mode='normal'){
    this.infinite=infinite
    this.round=round
-   this.spec=config(infinite?Math.min(192,20+round*3):level)
+   this.mode=mode
+   this.spec=config(infinite?Math.min(192,20+round*3):level,mode)
+   this.defused=0;this.failed=0
    this.path=this.spec.path;this.center=this.path.center
    this.emit=emit
    this.rand=prng((level*7919+round*3191+521309)^(infinite?431:0))
-   this.charges=[1,1,1];this.score=0;this.cleared=0;this.fired=0;this.success=0
+   this.skills=0;this.score=0;this.cleared=0;this.fired=0;this.success=0
    this.misses=0;this.bonus=0
    this.streak=0;this.best=0;this.wave=0;this.status='ready';this.wait=0
    this.elapsed=0;this.frozen=0;this.fireDelay=0;this.hitStop=0
-   this.power=-1;this.shot=null;this.sequence=0;this.energy=0;this.lastScore=-9
+   this.shot=null;this.sequence=0;this.lastScore=-9
    this.loadWave()
  }
  loadWave(){
    this.wave++
    this.missRun=0;this.surge=0;this.surgeSpeed=0
    this.chain=[];this.frozen=0;this.current=0
+   this.pull=0;this.streak=0;this.lastScore=-9
+   this.tide=null;this.rush=0;this.cooldown=this.spec.hard?2.2:3.8
    const {count,colors,chapter,level}=this.spec
-   const start=Math.min(this.path.len*(level===1?.55:.45+.013*chapter),D*(count-2))
+   const start=this.spec.calm?Math.min(this.path.len*(level===1?.55:.45+.013*chapter),D*(count-2)):
+     this.path.len-Math.round(this.spec.gap)*D
    let prev=-1,repeat=false
-   // Head first, with a generous set of pairs to learn aiming on.
+   const pairs=this.spec.calm?Math.max(.37,.73-chapter*.046):this.spec.hard?.21:.3
+   // Populate from the front. Never spawn a run of three.
    for(let i=0;i<count;i++){
      let c=Math.floor(this.rand()*colors)
-     if(i&&!repeat&&this.rand()<Math.max(.37,.73-chapter*.046))c=prev
+     if(i&&!repeat&&this.rand()<pairs)c=prev
      if(repeat&&c===prev)c=(c+1+Math.floor(this.rand()*(colors-1)))%colors
-     if(level===1&&i<30)c=[2,2,1,1,0,0,2,1,1,2,2,0,0,1,2,2,1,0,0,1,1,0,2,2,0,0,1,1,2,0][i]
+     if(level===1&&i<(this.spec.calm?30:this.spec.hard?0:8))c=[2,2,1,1,0,0,2,1,1,2,2,0,0,1,2,2,1,0,0,1,1,0,2,2,0,0,1,1,2,0][i]
      repeat=c===prev;prev=c
      this.chain.unshift({s:start-i*D,c,id:++this.sequence})
    }
    this.ammo=this.pick(true);this.next=this.pick(false,this.ammo)
-   const target=this.chain.find((b,i,a)=>b.c===this.ammo&&b.s>35&&a[i+1]?.c===b.c&&this.visible(b))
-   const p=this.path.pos(target?.s??start)
-   this.angle=Math.atan2(p.y-this.center.y,p.x-this.center.x)
+   this.seedSkills()
+   this.angle=-Math.PI/2
    this.updateDanger()
  }
+ seedSkills(){
+   const {level,calm,hard}=this.spec
+   const stride=calm?11:hard?20:level>=49?14:16
+   let prev=-10
+   // Evenly spaced surprises, rotated by level and wave. Prefer reachable
+   // pairs without changing the sequence of colours or the firing RNG.
+   for(let i=0;i*stride+4<this.chain.length;i++){
+     const offset=5+i*stride+(level*3+this.wave*5+i*7)%5
+     let best,rank=-Infinity
+     for(let j=Math.max(prev+6,offset-4);j<=Math.min(offset+4,this.chain.length-1);j++){
+       const k=this.chain.length-1-j,b=this.chain[k]
+       const paired=this.chain[k+1]?.c===b.c||this.chain[k-1]?.c===b.c
+       const s=(paired?5:0)+(b.s>=0&&this.visible(b)?6:0)-Math.abs(offset-j)
+       if(s>rank){rank=s;best=j}
+     }
+     if(best===undefined)break
+     const ball=this.chain[this.chain.length-1-best]
+     ball.skill=['bomb','ice','rainbow'][(i+level+this.wave-2)%3]
+     prev=best
+   }
+ }
+ // Resolve a whole chain of embedded powers before splicing. Set iteration
+ // visits newly added balls once, even if two blast areas overlap.
+ triggerSkills(dead){
+   const effects=[]
+   for(const b of dead){
+     if(!b.skill)continue
+     effects.push({...this.path.pos(b.s),skill:b.skill,c:b.c})
+     if(b.skill==='ice'){
+       this.frozen=Math.min(8,this.frozen+4)
+     }else{
+       for(const p of this.chain)if(p.s>=0&&
+         (b.skill==='bomb'?Math.abs(p.s-b.s)<=D*3+.01:p.c===b.c))dead.add(p)
+     }
+   }
+   if(effects.length){
+     this.skills+=effects.length
+     this.emit('skills',effects)
+   }
+   return effects.length
+ }
+ // Choose an exposed target without consuming the ammunition RNG. Prefer
+ // a colour the player already holds and avoid marking a pearl in a gap.
+ startTide(){
+   const a=this.chain
+   let target,priority=-Infinity
+   for(let i=a.length-1;i>=0;i--){
+     const b=a[i]
+     if(b.s<D*3)break
+     if(b.skill)continue
+     const inHand=b.c===this.ammo||b.c===this.next
+     const pair=[a[i-1],a[i+1]].some(p=>p?.c===b.c&&Math.abs(p.s-b.s)<=D+.01)
+     const weight=(inHand?4:0)+(pair?2:0)-Math.abs(i/a.length-.71)
+     if(weight>priority&&this.visible(b)){target=b;priority=weight}
+   }
+   if(!target||priority<3){this.cooldown=.45;return}
+   const duration=this.spec.seconds
+   this.tide={target,left:duration,duration}
+   this.emit('tideStart')
+ }
+ tickTide(dt){
+   if(this.spec.calm||this.frozen>0||!this.chain.length)return
+   if(this.tide){
+     const t=this.tide
+     if(t.target.s<0){
+       this.tide=null;this.cooldown=2
+       return
+     }
+     const tick=Math.ceil(t.left)
+     t.left-=dt
+     if(t.left<=0){
+       this.tide=null;this.cooldown=this.spec.rest
+       this.failed++
+       this.rush=this.spec.push*D
+       this.emit('tideFail',{cost:this.spec.push})
+     }else if(t.left<=3&&tick!==Math.ceil(t.left))this.emit('tick',{left:Math.ceil(t.left)})
+   }else if(this.chain.length>=10&&(this.cooldown-=dt)<=0)this.startTide()
+ }
+ get goal(){return Math.ceil(this.spec.count*this.spec.waves*this.spec.par)}
+ get accurate(){return !this.misses&&!this.failed}
  get head(){return this.chain[this.chain.length-1]}
  get remaining(){return this.head?Math.max(0,this.path.len-this.head.s):Infinity}
  get pressure(){
    if(this.status!=='play'||this.wait>0||this.frozen>0)return 0
-   return clamp(1-this.remaining/(6*D),0,1)
+   return clamp(1-this.remaining/((this.spec.calm?6:9)*D),0,1)
  }
  get progress(){return Math.min(1,this.cleared/(this.spec.count*this.spec.waves))}
- get stars(){return 1+(this.score>=this.spec.count*this.spec.waves*130)+(this.score>=this.spec.count*this.spec.waves*178)}
+ get stars(){
+   if(this.spec.calm)return 1+(this.score>=this.spec.count*this.spec.waves*130)+(this.score>=this.spec.count*this.spec.waves*178)
+   return 1+(this.fired<=this.goal)+this.accurate
+ }
  visible(b){
    const p=this.path.pos(b.s)
    return this.trace(Math.atan2(p.y-this.center.y,p.x-this.center.x))?.ball===b
@@ -133,23 +232,10 @@ class Game {
  get active(){return this.status==='ready'||this.status==='play'}
  swap(){
    if(!this.active||this.wait)return
-   if(this.power>=0)this.power=-1
-   else{
-     const old=this.ammo
-     this.ammo=this.next;this.next=old
-     if(this.shot?.power===-1)this.shot.swapped=!this.shot.swapped
-   }
+   const old=this.ammo
+   this.ammo=this.next;this.next=old
+   if(this.shot)this.shot.swapped=!this.shot.swapped
    this.emit('swap')
- }
- use(i){
-   if(!this.active||this.wait||!this.charges[i])return false
-   if(i===1){
-     if(this.frozen>0)return false
-     this.charges[i]--;this.frozen=6;this.emit('freeze')
-   }else{
-     this.power=this.power===i?-1:i;this.emit('arm',{power:this.power})
-   }
-   return true
  }
  // First time of contact with each sphere along the muzzle ray, in board pixels.
  trace(angle=this.angle,from=0,to=800){
@@ -178,14 +264,11 @@ class Game {
  shoot(angle=this.angle){
    if(!this.active||this.wait||this.shot||this.fireDelay>0)return false
    this.status='play';this.angle=angle
-   this.shot={angle,c:this.ammo,power:this.power,d:54,edge:this.edge(angle)}
-   if(this.power>=0){this.charges[this.power]--;this.power=-1}
+   this.shot={angle,c:this.ammo,d:54,edge:this.edge(angle)}
    // Sample the launch-time board to preserve the level's seeded colour balance.
    // Only a hit deals that colour. A miss leaves the original pair in hand.
-   else{
-     this.ammo=this.next;this.next=this.shot.c
-     this.shot.draw=this.pick(this.rand()<.42,this.ammo)
-   }
+   this.ammo=this.next;this.next=this.shot.c
+   this.shot.draw=this.pick(this.rand()<(this.spec.calm?.42:this.spec.hard?.06:.16),this.ammo)
    this.fireDelay=.18;this.fired++
    this.emit('shot',this.shot);return true
  }
@@ -193,13 +276,6 @@ class Game {
    const a=this.chain
    let i=hit.idx
    const b=a[i], p=this.path.pos(b.s)
-   if(shot.power===0){
-     const kill=a.filter((o,j)=>o.s>=0&&(Math.abs(j-i)<=3||Math.abs(o.s-b.s)<120))
-     this.pop(kill,1,'bomb');return
-   }
-   if(shot.power===2){
-     this.pop(a.filter(o=>o.s>=0&&o.c===b.c),1,'rainbow');return
-   }
    const before=this.path.pos(b.s-2),after=this.path.pos(b.s+2)
    const dot=(hit.x-p.x)*(after.x-before.x)+(hit.y-p.y)*(after.y-before.y)
    if(dot>0)i++
@@ -218,37 +294,42 @@ class Game {
    while(l>0&&a[l-1].c===c&&a[l].s-a[l-1].s<=D+.01&&a[l-1].s>=0)l--
    while(r<a.length-1&&a[r+1].c===c&&a[r+1].s-a[r].s<=D+.01)r++
    if(r-l<2)return false
-   this.pop(a.slice(l,r+1),depth,'match')
+   this.pop(a.slice(l,r+1),depth)
    return true
  }
- pop(group,depth,type){
+ rewind(steps){
+   // Preserve each gap and leave a few pearls in view at the inlet.
+   const room=Math.max(0,(this.head?.s||0)-D*4-this.pull)
+   const amount=Math.min(steps*D,room)
+   this.pull+=amount
+   return amount/D
+ }
+ pop(group,depth){
    const dead=new Set(group)
    const a=this.chain
-   const points=group.map(b=>({...this.path.pos(b.s),c:b.c}))
+   const triggered=this.triggerSkills(dead)
+   const points=Array.from(dead).map(b=>({...this.path.pos(b.s),c:b.c}))
    for(let i=1;i<a.length;i++)if(dead.has(a[i-1])&&!dead.has(a[i]))a[i].depth=depth+1
    this.chain=a.filter(b=>!dead.has(b))
+   if(this.tide&&dead.has(this.tide.target)){
+     this.tide=null;this.cooldown=this.spec.rest
+     this.defused++
+     this.rewind(2)
+     this.emit('tideWin')
+   }
    if(depth===1)this.success++
    this.streak=this.elapsed-this.lastScore<4?this.streak+1:1
    this.best=Math.max(this.best,this.streak);this.lastScore=this.elapsed
-   const gain=Math.round(100*group.length*(1+.17*Math.min(this.streak-1,8)+.45*(depth-1)))
+   const gain=Math.round(100*dead.size*(1+.17*Math.min(this.streak-1,8)+.45*(depth-1)))
    this.score+=gain
    this.cleared=Math.max(this.cleared,this.wave*this.spec.count-this.chain.length)
-   this.energy+=type==='match'?group.length+(depth-1)*3:0
-   if(this.energy>=32){
-     this.energy-=32
-     const min=Math.min(...this.charges),k=this.charges.indexOf(min)
-     if(min<3){this.charges[k]++;this.emit('refill',{k})}
-   }
    if(this.head&&this.head.s<D&&this.chain.length>1){
      const shift=Math.min(D*4,(this.chain.length-1)*D)-this.head.s
      for(const b of this.chain)b.s+=shift
    }
-   if(this.head&&this.streak>1){
-     const recoil=Math.min(Math.max(0,this.head.s-2*D),Math.min(12,this.streak*2)+(depth>1?18:0))
-     for(const b of this.chain)b.s-=recoil
-   }
+   const recoil=this.streak>=2?this.rewind(Math.min(3,this.streak-1)):0
    this.hitStop=depth>1?.075:.038
-   this.emit('pop',{points,gain,depth,type,combo:this.streak})
+   this.emit('pop',{points,gain,depth,triggered,recoil,combo:this.streak})
    if(!this.chain.length){
      this.wait=.9;this.shot=null;this.emit('clear')
    }else this.refresh()
@@ -257,7 +338,9 @@ class Game {
    const a=this.chain
    const fast=this.spec.current&&this.elapsed%13>9
    this.current=fast?1:0
-   const pace=this.frozen>0?0:this.spec.pace*(fast?1.55:1)
+   // Bring a long tail back into play quickly after a big chain reaction.
+   const feed=this.spec.calm||a[0].s>=0?0:clamp((this.path.len*.58-this.head.s)*.65,0,168)
+   const pace=this.frozen>0?0:this.spec.pace*(fast?(this.spec.calm?1.55:1.25):1)+feed
    let speed=pace, start=0
    // A free front segment snaps back if its rear matches the following group.
    // Otherwise the rear group catches up. Re-check joins for cascading matches.
@@ -266,7 +349,9 @@ class Game {
      const end=i-1, left=a[start-1], first=a[start]
      if(left){
        const gap=first.s-left.s-D
-       speed=first.c===left.c&&left.s>=0?-360:0
+       // Broken sections keep drifting. Otherwise even an untargeted clear
+       // can stop the whole level while the rearmost section catches up.
+       speed=first.c===left.c&&left.s>=0?-360:this.spec.calm?0:pace*.63
        if(gap+speed*dt<=.002){
          const shift=left.s+D-first.s
          for(let j=start;j<=end;j++)a[j].s+=shift
@@ -306,16 +391,22 @@ class Game {
      for(const b of this.chain)b.s+=advance
      this.surge-=advance
    }
-   this.move(dt)
+   if(this.pull>0){
+     const ds=Math.min(this.pull,dt*(180+this.pull*6),Math.max(0,this.head.s-4*D))
+     for(const b of this.chain)b.s-=ds
+     this.pull=ds>0?this.pull-ds:0
+   }else if(this.rush>0&&!this.frozen){
+     const ds=Math.min(this.rush,this.spec.push*D*dt/.8)
+     for(const b of this.chain)b.s+=ds
+     this.rush-=ds
+   }
+   if(!this.pull)this.move(dt)
    if(this.shot&&this.chain.length){
      const s=this.shot,to=Math.min(s.edge,s.d+dt*1070),hit=this.trace(s.angle,s.d,to)
      if(hit){
        this.shot=null;this.missRun=0
-       if(s.power===-1){
-         const draw=s.draw
-         if(s.swapped)this.ammo=draw
-         else this.next=draw
-       }
+       if(s.swapped)this.ammo=s.draw
+       else this.next=s.draw
        this.impact(hit,s)
      }else if(to>=s.edge){
        this.shot=null;this.streak=0
@@ -325,8 +416,9 @@ class Game {
        this.emit('miss',{...s,cost,d:to,x:this.center.x+Math.cos(s.angle)*to,y:this.center.y+Math.sin(s.angle)*to})
      }else s.d=to
    }
+   if(!this.wait)this.tickTide(dt)
    this.updateDanger()
-   if(this.head&&this.head.s>=this.path.len){
+   if(this.head&&this.head.s>=this.path.len+this.pull){
      this.status='lost';this.emit('lost')
    }
  }

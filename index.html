@@ -31,15 +31,18 @@
    <button class="round" id="levels" aria-label="选择关卡"><svg><use href="#levelsIcon"/></svg></button>
  </header>
  <div id="field">
-    <canvas width="1260" height="1650" id="board" aria-label="弹珠轨道，按住瞄准，松开发射，点击头像换珠"></canvas>
+    <canvas width="1260" height="1650" id="board" aria-label="弹珠轨道，任意位置拖动摇杆，松开发射，点头像换珠"></canvas>
     <div id="banner" role="status"></div>
  </div>
  <div id="tip"></div>
- <nav id="powers" aria-label="道具">
-   <button class="boost" data-k="0"><span class="orb"><img alt="" src="./assets/tools.webp" draggable="false"><b>1</b></span><span>爆破弹</span></button>
-   <button class="boost" data-k="1"><span class="orb"><img alt="" src="./assets/tools.webp" draggable="false"><b>1</b></span><span>冰封</span></button>
-   <button class="boost" data-k="2"><span class="orb"><img alt="" src="./assets/tools.webp" draggable="false"><b>1</b></span><span>彩虹弹</span></button>
- </nav>
+ <section id="readings" aria-label="珠链状态">
+   <div class="instruments">
+     <div><span id="phase"></span><b id="leftCount"></b></div>
+     <div class="dial"><span id="combo"></span><span id="dialText"></span></div>
+     <div><span>距漩涡</span><b id="distance"></b></div>
+   </div>
+ </section>
+ <div id="stick" hidden aria-hidden="true"><i></i><b></b></div>
  <div id="flash"></div>
 </main>
 <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"></section></div>

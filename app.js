@@ -2,11 +2,11 @@
 const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll(q))
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
-const gameVersion='1.0.3'
+const gameVersion='1.1.0'
 const repo='https://github.com/Devilzhu1985/coral-pop'
 const apk=repo+'/releases/latest/download/Coral-Pop.apk'
 const key='coralpop-save-1'
-const settings={level:1,open:1,stars:{},high:{},endless:0,music:true,fx:true,buzz:true,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
+const settings={mode:'normal',level:1,open:1,stars:{},high:{},endless:0,music:true,fx:true,buzz:true,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
 try{Object.assign(settings,JSON.parse(localStorage.getItem(key)||'{}'))}catch{}
 function save(){try{localStorage.setItem(key,JSON.stringify(settings))}catch{}}
 const board=$('#board'),panel=$('#panel'),overlay=$('#overlay')
@@ -75,7 +75,11 @@ const title=s=>'<h1 id="title">'+s+'</h1>'
 const btn=(action,str,cls='secondary')=>'<button class="'+cls+'" data-act="'+action+'">'+str+'</button>'
 const svg=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>'
 const stars=n=>'<div class="stars" aria-label="'+n+' 星">'+[1,2,3].map(i=>'<svg class="'+(n>=i?'lit':'')+'"><use href="#star"/></svg>').join('')+'</div>'
-const tools=['爆破弹','冰封','彩虹弹']
+const modeNames={calm:'舒缓',normal:'激流',storm:'风暴'}
+function modes(){
+ return '<div class="modes">'+Object.entries(modeNames).map(([id,label])=>btn('mode-'+id,label,id===game.mode?'picked':'')).join('')+'</div>'+
+   '<div class="modeHint">切换难度会重开'+(game.infinite?'无尽挑战':'本关')+'，已解锁进度保留</div>'
+}
 function announce(s,seconds=1.3){
  $('#banner').textContent=s;$('#banner').classList.add('show')
  toastUntil=performance.now()+seconds*1000
@@ -89,7 +93,7 @@ function effects(name,v){
  switch(name){
    case 'shot':
      stage.launch(v)
-     sample('pop',.66,v.power>=0?.85:1.16+v.c*.033)
+     sample('pop',.66,1.16+v.c*.033)
      blip(670,142,.145,.16);break
    case 'miss':
      stage.miss(v)
@@ -100,28 +104,39 @@ function effects(name,v){
    case 'swap':
      sample('glass',.34,.93);sample('pop',.5,1.48,.06)
      blip(430,980,.15,.11);break
-   case 'arm':
-     sample('glass',.52,v.power===0?.57:1.12)
-     if(v.power>=0)sample('tinkle',.57,v.power===2?1.2:.82,.04)
-     blip(370,v.power<0?205:980,.18,.12);break
    case 'stick':
      stage.stick(v)
      sample('glass',.42,.70+v.c*.051);blip(510,240,.13,.13,0,'triangle');break
    case 'pop':{
      stage.burst(v)
      const pitch=540+Math.min(v.combo,10)*54
-     const boom=v.type!=='match'||v.depth>1
-     if(v.type==='bomb')sample('splash',.72,.68)
-     if(v.type==='rainbow')sample('ice',.57,1.24)
+     const boom=v.triggered||v.depth>1
+     if(v.recoil){
+       sample('glass',.36,1+.08*Math.min(v.combo,6))
+       blip(310,650+Math.min(v.combo,8)*100,.28,.10,.04,'triangle')
+     }
      if(boom){flash();blip(165,39,.4,.28,0,'triangle')}
      for(let i=0;i<Math.min(7,v.points.length);i++)blip(pitch+i*53,pitch*1.83+i*83,.15,.11,i*.038)
      buzz(boom?32:13)
      break
    }
-   case 'freeze':sample('ice',.69,.89);flash();blip(380,2640,.49,.1);buzz(20);break
-   case 'refill':sample('tinkle',.63,1.42,.18);announce(tools[v.k]+' +1');break
-   case 'wave':sample('splash',.55,.95);announce('第 '+v.wave+' 波');break
-   case 'clear':if(game.wave===game.spec.waves)stage.celebrate();sample('tinkle',.65,.84,.12);blip(550,1650,.37,.14);flash();break
+   case 'skills':{
+     stage.activate(v);flash()
+     const names={ice:'冰封',bomb:'爆破',rainbow:'彩虹'}
+     announce(v.length===1?names[v[0].skill]+'！':'技能连锁 ×'+v.length,1)
+     v.slice(0,4).forEach(({skill},i)=>{
+       if(skill==='ice')sample('ice',.68,1,i*.095)
+       else if(skill==='bomb')sample('splash',.7,.68,i*.095)
+       else sample('tinkle',.72,1.32,i*.095)
+     })
+     break
+   }
+   case 'tideStart':sample('glass',.56,.68);blip(860,350,.36,.12);break
+   case 'tick':sample('pop',.62,.92+v.left*.12);buzz(9);break
+   case 'tideFail':sample('splash',.74,.67);blip(245,45,.48,.19,0,'triangle');buzz(55);break
+   case 'tideWin':sample('tinkle',.69,1.25);announce('光环击破 · 退潮！',1);break
+   case 'wave':resetStick();sample('splash',.55,.95);announce('第 '+v.wave+' 波');break
+   case 'clear':resetStick();if(game.wave===game.spec.waves)stage.celebrate();sample('tinkle',.65,.84,.12);blip(550,1650,.37,.14);flash();break
    case 'won':
      game.newRecord=game.infinite?game.score+endlessBase>settings.endless:game.score>(settings.high[game.spec.level]||0)
      game.unlocked=!game.infinite&&settings.open===game.spec.level&&settings.open<TOTAL
@@ -143,7 +158,8 @@ function effects(name,v){
 function load(n,infinite=false,round=1){
  if(!infinite){settings.level=n;save()}
  if(round===1)endlessBase=0
- game=new Game(n,effects,infinite,round)
+ resetStick()
+ game=new Game(n,effects,infinite,round,settings.mode)
  stage=new Art.Stage(board,game);stage.reduce=!settings.motion
  shown=0;acc=0;pressed=null;displayTip='';lastWarning=-10
  $('#level').textContent=infinite?'无尽 '+round:'第 '+n+' 关'
@@ -169,9 +185,29 @@ function pulseDanger(dt){
  const target=.2-.115*heat
  if(Math.abs(music.volume-target)>.001)music.volume+=(target-music.volume)*Math.min(1,dt*6)
 }
+function put(sel,value){
+ const el=$(sel)
+ if(el.textContent!==value)el.textContent=value
+}
+function readings(g){
+ const s=g.spec,ready=g.status==='ready',zone=$('#readings')
+ const t=g.tide
+ zone.classList.toggle('tide',!!t)
+ zone.classList.toggle('urgent',!!t&&t.left<=2)
+ zone.classList.toggle('hot',g.pressure>.35)
+ zone.classList.toggle('charged',g.streak>=2)
+ put('#phase',t?'光环倒计时':modeNames[g.mode]+(s.waves>1?' · '+g.wave+'/'+s.waves+' 波':''))
+ put('#leftCount',t?t.left.toFixed(1)+' 秒':'剩 '+g.chain.length+' 颗')
+ put('#distance',g.head?Math.ceil(g.remaining/Coral.D)+' 格':'安全')
+ if(ready){
+   if(!$('#combo svg'))$('#combo').innerHTML=svg('hand')
+ }else put('#combo','×'+g.streak)
+ put('#dialText',ready?'拖动':'连击')
+ $('.dial').style.setProperty('--portion',Math.round(g.streak?100*Math.max(0,1-(g.elapsed-g.lastScore)/4):0)+'%')
+}
 function renderUI(dt){
  const g=game, s=g.spec
- pulseDanger(dt)
+ pulseDanger(dt);readings(g)
  const delta=g.score+endlessBase-shown
  if(delta>0)shown+=Math.min(delta,Math.ceil(delta*dt*12))
  const formatted=shown.toLocaleString('en-US')
@@ -184,30 +220,23 @@ function renderUI(dt){
  const missed=g.missRun>0&&g.elapsed-g.missAt<1.45
  if(g.wait>0)msg=g.wave===s.waves?'全部清空！':'清空！'
  else if(missed)msg=(g.missRun===1?'空射':'连续空射 ×'+g.missRun)+'　·　珠链前进 '+Math.min(3,g.missRun)+' 格'
- else if(g.power>=0)msg=g.power===0?'爆破弹 · 射击炸开一片':'彩虹弹 · 射击清除整条轨道的同色珠'
- else if(g.frozen>0)msg='冰封中 · '+g.frozen.toFixed(1)+' 秒'
+ else if(g.status==='ready')msg=stage.aiming?'松手发射 · 拖回起点取消':'任意位置向目标方向拖动 · 松手发射'
+ else if(g.rush>0)msg='激流来袭！珠链前进 '+s.push+' 格'
+ else if(g.tide)msg=g.frozen?'冰封 '+g.frozen.toFixed(1)+' 秒 · 先消光环珠！':'消掉光环珠退 2 格 · 超时前进 '+s.push+' 格'
  else if(g.pressure>.67)msg='快消除！马上就要掉进漩涡了'
- else if(g.pressure)msg='小心漩涡！还差 '+Math.ceil(g.remaining/Coral.D)+' 颗珠的距离'
- else if(g.status==='ready'&&s.level===1)msg=svg('hand')+'按住瞄准，松开发射 · 点头像换珠'
- else if(g.status==='ready'&&s.level===2)msg='相邻 3 颗同色珠即可消除'
- else if(g.status==='ready'&&s.level===3)msg='两端同色会吸在一起，触发连消'
- else if(g.status==='ready'&&s.level===4)msg='点下方道具试试，每关都会补充'
- else if(g.streak>1)msg='连击 ×'+g.streak+'　·　继续消除！'
+ else if(g.frozen>0)msg='冰封中 · '+g.frozen.toFixed(1)+' 秒'
+ else if(g.pressure)msg='小心漩涡！打出连击让珠链后退'
+ else if(g.streak>=2)msg='连击 ×'+g.streak+' · 继续消除，整串后退！'
  else if(g.current)msg='洋流加速！'
- else if(g.status==='ready')msg=s.sea+'　·　'+s.shape+(s.current?'　·　变速':'')
- else msg=(s.waves>1?'第 '+g.wave+' / '+s.waves+' 波':'第 '+s.level+' 关')+'　·　剩余 '+g.chain.length+' 颗'
+ else if(!g.skills)msg='击碎技能珠 · 触发爆破、冰封或彩虹'
+ else if(g.fired<g.goal&&!s.calm)msg='省弹挑战 · 还可发射 '+(g.goal-g.fired)+' 次得星'
+ else msg='点头像交换当前珠和备用珠'
  if(msg!==displayTip){
    displayTip=msg
    $('#tip').innerHTML=msg;$('#tip').classList.toggle('alert',g.pressure>0||g.streak>1)
-   $('#tip').classList.toggle('critical',missed||g.pressure>.52)
+   $('#tip').classList.toggle('critical',missed||g.pressure>.52||g.rush>0||g.tide?.left<=2)
  }
  if(toastUntil&&performance.now()>toastUntil){$('#banner').classList.remove('show');toastUntil=0}
- powerButtons.forEach((b,k)=>{
-   if(b.querySelector('b').textContent!==String(g.charges[k]))b.querySelector('b').textContent=g.charges[k]
-   const disabled=!g.charges[k]||(k===1&&g.frozen>0)||g.wait>0
-   if(b.disabled!==disabled)b.disabled=disabled
-   if(b.getAttribute('aria-pressed')!==String(g.power===k))b.setAttribute('aria-pressed',g.power===k)
- })
 }
 function loop(now){
  const dt=Math.max(0,Math.min((now-last)/1000,.065));last=Math.max(now,last)
@@ -221,7 +250,7 @@ function loop(now){
 function show(type,html,prize=false){
  endCelebration()
  panel.classList.toggle('victory',prize)
- modal=type;pressed=null;stage.aiming=false;setAudio()
+ modal=type;resetStick();setAudio()
  overlay.hidden=false;panel.innerHTML=html;panel.scrollTop=0
  $('#app').inert=true
 }
@@ -237,13 +266,20 @@ function settingsPage(){
  const options=[['music','音乐'],['fx','音效'],['motion','动效']]
  if(navigator.vibrate)options.push(['buzz','震动'])
  show('pause',title('珊瑚弹珠')+'<small>'+(game.infinite?'无尽潮汐 '+game.round:'第 '+game.spec.level+' 关')+' · '+game.spec.sea+' · '+game.spec.shape+'</small>'+
+   modes()+(game.spec.calm?'':'<small>发数 '+game.fired+' / '+game.goal+'　·　空射 '+game.misses+'　·　超时 '+game.failed+'</small>')+
    '<div class="toggles">'+options.map(([k,s])=>btn('toggle-'+k,s+'<i></i>','toggle'+(settings[k]?' on':''))).join('')+'</div>'+
    btn('resume','继续游戏','primary')+'<div class="actions">'+btn('restart','重新开始')+btn('map','选择关卡')+'</div>'+
    btn('help','玩法说明','text')+btn('install',nativeApp?'检查更新':'安装到手机','text')+
    '<small class="build">'+(nativeApp?'安卓版':'网页版')+' v'+gameVersion+'</small>')
 }
 function help(){
- show('help',title('潜水指南')+'<div class="guide"><p><b>瞄准同色珠</b>　点击发射，或按住拖动看落点，松开发射。金圈里是当前弹珠，点头像可和备用珠互换。</p><p><b>回弹连消</b>　相邻 3 颗以上同色珠会消除。缺口两端同色会互相吸引，4 秒内接着消除可叠加连击分。清空所有波次就能过关。</p><p><b>橙线提醒空射风险</b>　空射会断连击，普通珠回到备用位，道具弹照常消耗。连续打空让珠链额外前进 1、2、3 格，最多每次 3 格，冰封时也生效。命中或换波后从 1 格重新算。</p><p><b>零空射奖励</b>　整关每一发都命中，结算加分 10%，计入星级和纪录。</p><p><b>道具</b>　爆破弹炸开附近弹珠，冰封暂停推进 6 秒，彩虹弹清空轨道上击中的颜色。再点一次可取消装填。每关重置，连续消除还能补充。</p><p><b>保卫珊瑚</b>　弹珠进入紫色漩涡就会失败。金色进度星指示剩余任务，连消越多，结算星级越高。</p></div>'+btn('pause','知道了','primary'))
+ show('help',title('潜水指南')+'<div class="guide">'+
+ '<p><b>摇杆发射</b>　按住任意位置，向想发射的方向拖动，松手发射。拖回起点可取消。点头像交换金圈里的球和备用球。</p>'+
+ '<p><b>连击退潮</b>　相邻 3 颗同色珠会消除。4 秒内继续消除，2 连击全链退 1 格，3 连击退 2 格，4 连击起每次退 3 格。缺口回弹造成的消除也算。入口处会留几颗珠子供瞄准。</p>'+
+ '<p><b>技能藏在珠子里</b>　看外圈颜色来配对。炸弹会炸掉两边 3 格内的珠子，雪花暂停推进和光环倒计时 4 秒，彩虹清掉轨道上与它同色的珠子。技能珠被连带击碎也能触发。</p>'+
+ '<p><b>抢消光环珠</b>　倒计时结束前消掉带光环的彩珠，整串回退 2 格。超时会向漩涡多冲 3 格，风暴难度或海域最后一关多冲 4 格。舒缓难度没有光环珠。</p>'+
+ '<p><b>空射</b>　打空会断连击，原球回到备用位。连续空射使珠链多走 1、2、3 格，每次最多 3 格，冰封时也生效。命中或换波后重新算。整关零空射加分 10%。</p>'+
+ '<p><b>三星目标</b>　通关得一星，在本关发数内通关再得一星，零空射且光环无超时再得一星。舒缓难度按总分评星。难度间共享解锁进度、最高分和星级。</p></div>'+btn('pause','知道了','primary'))
 }
 function install(){
  let note=nativeApp?'安装包 v'+(window.androidVersion||gameVersion)+' · 游戏资源 v'+gameVersion+'<br>下载后打开安装包，选择更新，保留进度。':'网页进度保存在当前浏览器中，和安卓版分开保存。'
@@ -274,7 +310,7 @@ function finish(win,first=false){
    show('result',title('弹珠落入漩涡')+'<small>'+lead+'</small>'+
      '<img class="mascot" src="./assets/diver-2d01d832.webp" alt="">'+
      '<div class="big">'+format(total)+'</div><div class="tally"><div>最高连击<b>×'+g.best+'</b></div><div>最佳分数<b>'+format(record)+'</b></div></div>'+
-     btn('restart','再来一次','primary')+btn('map','选择关卡'))
+     modes()+btn('restart','再来一次','primary')+btn('map','选择关卡'))
    return
  }
  const chapter=!g.infinite&&n%12===0
@@ -282,15 +318,16 @@ function finish(win,first=false){
  const next=g.infinite?'下一轮 · 第 '+(g.round+1)+' 轮':last?'96 关全部完成':chapter?
    (g.unlocked?'解锁新海域 · ':'下一海域 · ')+seas[g.spec.chapter+1]:
    (g.unlocked?'已解锁':'继续挑战')+'第 '+(n+1)+' 关 · '+Coral.config(n+1).shape
- const reward=g.bonus?'零空射 +10%　+'+format(g.bonus)+' 分':'空射 '+g.misses+' 次　·　零空射可多得 10%'
+ const reward=g.bonus?'零空射 +10%　+'+format(g.bonus)+' 分':'击碎技能珠 '+g.skills+' 颗　·　零空射加分 10%'
  const badge=g.newRecord?'新纪录':g.infinite?'累计得分':'本关得分'
+ const objectives=g.spec.calm?'':'<div class="objectives"><span class="'+(g.fired<=g.goal?'':'unmet')+'">发数 '+g.fired+'/'+g.goal+'</span><span class="'+(g.accurate?'':'unmet')+'">'+(g.accurate?'零空射 · 零超时':'空射 '+g.misses+' · 超时 '+g.failed)+'</span></div>'
  const animate=first&&settings.motion
  show('result','<div class="prize'+(animate?' reveal':'')+'">'+
    '<div class="sea">'+lead+'</div>'+title(headline)+
    '<div class="treasure"><div class="rays"></div><img src="./assets/treasure.webp" alt="">'+
    '<div class="awards" aria-label="'+g.stars+' 星">'+[1,2,3].map(i=>'<div class="award">'+svg('star')+(g.stars>=i?'<span class="gold">'+svg('star')+'</span>':'')+'</div>').join('')+'</div></div>'+
    '<div class="haul"><div class="points"><span class="badge">'+badge+'</span><strong>'+format(animate?endlessBase:total)+'</strong></div>'+
-   '<div class="reward'+(g.bonus?' clean':'')+'">'+reward+'</div>'+
+   '<div class="reward'+(g.bonus?' clean':'')+'">'+reward+'</div>'+objectives+
    '<div class="resultStats">最高连击 <b>×'+g.best+'</b><i></i>最佳分数 <b>'+format(record)+'</b></div></div>'+
    '<div class="newlevel">'+svg('star')+next+svg('star')+'</div>'+
    btn('advance',last?'挑战无尽潮汐':g.infinite?'继续挑战':'下一关','primary')+
@@ -332,6 +369,13 @@ function act(a){
    case 'pause':settingsPage();break
    case 'resume':resume();break
    case 'close':closePanel();break
+   case 'mode':
+     if(id!==game.mode&&Object.prototype.hasOwnProperty.call(modeNames,id)){
+       settings.mode=id;save()
+       load(game.infinite?1:game.spec.level,game.infinite)
+       announce(modeNames[id]+'难度',1)
+     }
+     break
    case 'toggle':
      settings[id]=!settings[id];save()
      if(id==='fx'&&fxBus)fxBus.gain.setTargetAtTime(settings.fx?1:0,ac.currentTime,.006)
@@ -357,37 +401,67 @@ panel.addEventListener('click',e=>{
  if(!b||b.disabled)return
  unlock();act(b.dataset.act);buttonSound()
 })
-$('#pause').onclick=()=>{unlock();buttonSound();settingsPage()}
-$('#levels').onclick=()=>{unlock();buttonSound();map(Math.floor((settings.level-1)/12))}
-const powerButtons=$$('.boost')
-powerButtons.forEach((b,i)=>b.onclick=()=>{unlock();game.use(i)})
-function aim(e){
- const rect=board.getBoundingClientRect()
- const x=(e.clientX-rect.left)*W/rect.width-game.center.x,y=(e.clientY-rect.top)*H/rect.height-game.center.y
- if(Math.hypot(x,y)<52||Math.hypot(x,y-(Math.sin(game.angle)>.69?-57:57))<20)return false
- game.angle=Math.atan2(y,x)
- return true
+// A mobile browser may suppress the compatibility click immediately
+// after dragging. Honour a touch released on the same control once.
+function gameButton(button,open){
+ function activate(){
+   if(modal)return
+   unlock();buttonSound();open()
+ }
+ button.addEventListener('pointerup',e=>{
+   if(e.pointerType==='touch'&&e.isPrimary&&button.contains(document.elementFromPoint(e.clientX,e.clientY)))activate()
+ })
+ button.onclick=activate
 }
-board.addEventListener('pointerdown',e=>{
- if(modal||pressed!==null||e.button!==0||!game.active)return
+gameButton($('#pause'),settingsPage)
+gameButton($('#levels'),()=>map(Math.floor((settings.level-1)/12)))
+const playArea=$('#app'),stick=$('#stick'),knob=$('#stick b')
+function resetStick(){
+ const pointer=pressed?.id
+ pressed=null;stick.hidden=true
+ if(stage)stage.aiming=false
+ if(pointer!=null&&playArea.hasPointerCapture(pointer))playArea.releasePointerCapture(pointer)
+}
+function aim(e){
+ const dx=e.clientX-pressed.x,dy=e.clientY-pressed.y,d=Math.hypot(dx,dy)
+ const scale=Math.min(1,38/Math.max(1,d))
+ knob.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)'
+ stage.aiming=d>=12
+ stick.style.setProperty('--aim',stage.aiming?'1':'0')
+ if(!stage.aiming)return
+ pressed.dragged=true
+ game.angle=Math.atan2(dy,dx)
+ stick.style.setProperty('--dir',game.angle+'rad')
+}
+playArea.addEventListener('pointerdown',e=>{
+ if(modal||pressed||e.button!==0||!game.active||game.wait||e.target.closest('button,a'))return
  e.preventDefault();unlock()
- pressed=e.pointerId;board.setPointerCapture(pressed)
- stage.aiming=aim(e)
+ const rect=board.getBoundingClientRect()
+ const x=(e.clientX-rect.left)*W/rect.width-game.center.x
+ const y=(e.clientY-rect.top)*H/rect.height-game.center.y
+ const swap=Math.hypot(x,y)<52||Math.hypot(x,y-(Math.sin(game.angle)>.69?-57:57))<20
+ pressed={id:e.pointerId,x:e.clientX,y:e.clientY,swap,dragged:false}
+ playArea.setPointerCapture(pressed.id)
+ stick.hidden=false
+ stick.style.transform='translate('+pressed.x+'px,'+pressed.y+'px)'
+ aim(e)
 })
-board.addEventListener('pointermove',e=>{
- if(modal||!game.active)return
- if(e.pointerId===pressed)stage.aiming=aim(e)
- else if(pressed===null&&e.pointerType==='mouse'&&game.status==='play')aim(e)
+playArea.addEventListener('pointermove',e=>{
+ if(pressed?.id===e.pointerId&&!modal)aim(e)
 })
-board.addEventListener('pointerup',e=>{
- if(e.pointerId!==pressed||modal)return
+playArea.addEventListener('pointerup',e=>{
+ if(pressed?.id!==e.pointerId||modal)return
  if(ac?.state!=='running')unlock()
- if(aim(e))game.shoot()
- else if(!stage.aiming)game.swap()
- pressed=null;stage.aiming=false
+ aim(e)
+ if(stage.aiming)game.shoot()
+ else if(!pressed.dragged&&pressed.swap)game.swap()
+ else if(!pressed.dragged)announce('向发射方向拖动，再松手',1)
+ resetStick()
 })
-board.addEventListener('pointercancel',()=>{pressed=null;stage.aiming=false})
-board.oncontextmenu=e=>e.preventDefault()
+for(const ev of ['pointercancel','lostpointercapture']){
+ playArea.addEventListener(ev,e=>{if(pressed?.id===e.pointerId)resetStick()})
+}
+playArea.oncontextmenu=e=>e.target.closest('button,a')!=null
 function back(){
  if(!modal&&game.active)settingsPage()
  else if(['help','install'].includes(modal))settingsPage()
@@ -401,7 +475,7 @@ document.addEventListener('keydown',e=>{
  unlock()
  if(e.code==='Space'){e.preventDefault();game.swap()}
  else if(e.key==='Enter')game.shoot()
- else if('123'.includes(e.key))game.use(+e.key-1)
+ else if(e.key==='ArrowLeft'||e.key==='ArrowRight')game.angle+=e.key==='ArrowLeft'?-.08:.08
 })
 function background(){
  endCelebration()
