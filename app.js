@@ -2,12 +2,12 @@
 const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll(q))
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
-const gameVersion='1.6.0'
-const webVersion='1.6.0'
+const gameVersion='1.7.0'
+const webVersion='1.7.0'
 const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)
 const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches
 const mobileDevice=nativeApp||appleTouch||/Android|Mobile/i.test(navigator.userAgent)
-const wideScreen=matchMedia('(min-width:840px) and (min-height:561px) and (min-aspect-ratio:11/10)')
+const wideScreen=matchMedia('(min-width:840px) and (min-height:500px) and (min-aspect-ratio:11/10)')
 let desktop=!mobileDevice&&(matchMedia('(pointer:fine)').matches||!navigator.maxTouchPoints)
 document.documentElement.classList.toggle('desktop',desktop)
 const webTools=$('#webTools')
@@ -30,13 +30,29 @@ const settings={mode:'normal',level:1,open:1,stars:{},high:{},endless:0,music:tr
 try{Object.assign(settings,JSON.parse(localStorage.getItem(key)||'{}'))}catch{}
 function save(){try{localStorage.setItem(key,JSON.stringify(settings))}catch{}}
 const board=$('#board'),panel=$('#panel'),overlay=$('#overlay')
+// Keep the UI and track crisp. Only the moving layer changes resolution.
+const touchRendering=mobileDevice||!desktop
+let lighter=false,frameWindow=0,sampledFrames=0
 function fitCanvas(){
- const scale=Math.min(3,Math.max(1.6,window.devicePixelRatio*board.clientWidth/W))
+ const cap=touchRendering?(lighter?1.5:2):3
+ const scale=Math.min(cap,Math.max(1.4,window.devicePixelRatio*board.clientWidth/W))
  const width=Math.round(W*scale),height=Math.round(H*scale)
  if(board.width!==width||board.height!==height){
    board.width=width;board.height=height
    if(stage)stage.draw(0)
  }
+}
+// A sustained frame rate below 45 fps warrants less fill work for this
+// session. Ignore pauses and isolated stalls. Never throttle input or physics.
+function watchFrames(dt){
+ if(!touchRendering||lighter||game.status!=='play'||stage.time<.6||dt<=0||dt>.1)return
+ sampledFrames++;frameWindow+=dt
+ if(frameWindow<1.5)return
+ if(sampledFrames<45*frameWindow){
+   lighter=true;stage.light=true
+   fitCanvas()
+ }
+ frameWindow=0;sampledFrames=0
 }
 const music=new Audio(),track='./assets/lagoon.mp3'
 music.loop=true;music.volume=.2
@@ -146,6 +162,7 @@ function updateBuddy(g){
  else if(alarm||current==='gasp')mood='gasp'
  else if(current)mood=current
  else if(stage.aiming||g.shot||g.status==='play')mood='focus'
+ stage.pilotMood=mood
  if(buddy.dataset.mood!==mood)buddy.dataset.mood=mood
 }
 function effects(name,v){
@@ -161,6 +178,7 @@ function effects(name,v){
      blip(245,80,.28,.16,0,'triangle')
      sample('splash',.64,1.31);blip(420,150,.20,.12);break
    case 'swap':
+     stage.swapped();drawSpare(game)
      sample('glass',.34,.93);sample('pop',.5,1.48,.06)
      blip(430,980,.15,.11);break
    case 'stick':
@@ -238,7 +256,9 @@ function load(n,infinite=false,round=1){
  if(round===1)endlessBase=0
  resetStick()
  game=new Game(n,effects,infinite,round,settings.mode,Math.floor(Math.random()*4294967296))
- stage=new Art.Stage(board,game);stage.reduce=!settings.motion
+ stage=new Art.Stage(board,game,$('#track'),touchRendering)
+ stage.reduce=!settings.motion;stage.light=lighter
+ frameWindow=0;sampledFrames=0
  reactionEnd=0;shown=0;acc=0;pressed=null;displayTip='';lastWarning=-10
  $('#level').textContent=infinite?'无尽 '+round:'第 '+n+' 关'
  $('#water').style.filter='hue-rotate('+[0,-22,19,-43,40,-9,57,-32][game.spec.chapter%8]+'deg)'
@@ -270,6 +290,8 @@ function put(sel,value){
  const el=$(sel)
  if(el.textContent!==value)el.textContent=value
 }
+let lastPortion=-1,formattedScore=-1
+const formatPoints=new Intl.NumberFormat('en-US')
 function readings(g){
  const s=g.spec,zone=$('#readings'),t=g.tide
  const critical=g.elapsed-g.critAt<.72&&g.active
@@ -283,17 +305,23 @@ function readings(g){
  put('#distance',g.head?Math.ceil(g.remaining/Coral.D)+' 格':'安全')
  put('#combo',critical?'×2':g.streak?'×'+g.streak:s.critRate+'%')
  put('#dialText',critical?'暴击':g.streak?'连击':'暴击率')
- $('.dial').style.setProperty('--portion',Math.round(g.streak?100*Math.max(0,1-(g.elapsed-g.lastScore)/4):0)+'%')
+ const portion=Math.round(g.streak?100*Math.max(0,1-(g.elapsed-g.lastScore)/4):0)
+ if(portion!==lastPortion){
+   $('.dial').style.setProperty('--portion',portion+'%');lastPortion=portion
+ }
  const disabled=!g.active||g.wait>0
  if(fire.disabled!==disabled)fire.disabled=disabled
+ if(swapButton.disabled!==disabled)swapButton.disabled=disabled
+ drawSpare(g)
 }
 function renderUI(dt){
  const g=game, s=g.spec
  pulseDanger(dt);readings(g);updateBuddy(g)
  const delta=g.score+endlessBase-shown
  if(delta>0)shown+=Math.min(delta,Math.ceil(delta*dt*12))
- const formatted=shown.toLocaleString('en-US')
- if($('#score').textContent!==formatted){
+ if(formattedScore!==shown){
+   formattedScore=shown
+   const formatted=formatPoints.format(shown)
    $('#score').textContent=formatted;$('#score').classList.toggle('long',formatted.length>=6)
  }
  const f=Math.round(100*g.progress)
@@ -307,7 +335,7 @@ function renderUI(dt){
  else if(g.wait>0)msg=g.wave===s.waves?'全部清空！':'清空！'
  else if(missed)msg=(g.missRun===1?'空射':'连续空射 ×'+g.missRun)+'　·　珠链前进 '+Math.min(3,g.missRun)+' 格'
  else if(g.status==='ready'&&desktop)msg=wideScreen.matches?'瞄准同色包子，凑齐 3 颗就能消除':'移动鼠标瞄准 · 左键发射 · 右键或空格换珠'
- else if(g.status==='ready')msg=stage.aiming?'稳住方向，右手点发射':'左手摇杆瞄准 · 右手点发射 · 点头像换珠'
+ else if(g.status==='ready')msg=stage.aiming?'稳住方向，右手点发射':'左手瞄准 · 右手换色或发射'
  else if(g.rush>0)msg='激流来袭！珠链前进 '+s.push+' 格'
  else if(g.tide)msg=g.frozen?'冰封 '+g.frozen.toFixed(1)+' 秒 · 先消光环珠！':'消掉光环珠退 2 格 · 超时前进 '+s.push+' 格'
  else if(g.pressure>.67)msg='快消除！马上就要掉进漩涡了'
@@ -317,7 +345,7 @@ function renderUI(dt){
  else if(g.current)msg='洋流加速！'
  else if(!g.earned&&g.chain.length>=4)msg='4 秒内连续消除两次，赢得技能珠'
  else if(g.fired<g.goal&&!s.calm)msg='省弹挑战 · 还可发射 '+(g.goal-g.fired)+' 次得星'
- else msg=desktop?'右键或空格交换当前珠和备用珠':'点头像交换当前珠和备用珠'
+ else msg=desktop?'右键或空格交换当前珠和备用珠':'点「换色」切换到键上的备用包子'
  if(msg!==displayTip){
    displayTip=msg
    $('#tip').innerHTML=msg;$('#tip').classList.toggle('alert',g.pressure>0||g.streak>1)
@@ -326,8 +354,10 @@ function renderUI(dt){
  if(toastUntil&&performance.now()>toastUntil){$('#banner').classList.remove('show');toastUntil=0}
 }
 function loop(now){
- const dt=Math.max(0,Math.min((now-last)/1000,.065));last=Math.max(now,last)
+ const elapsed=(now-last)/1000
+ const dt=Math.max(0,Math.min(elapsed,.065));last=Math.max(now,last)
  if(!modal&&!document.hidden){
+   watchFrames(elapsed)
    acc+=dt
    while(acc>=1/120&&!modal){game.step(1/120);acc-=1/120}
    const before=stage.lossAge
@@ -368,7 +398,7 @@ function settingsPage(){
 }
 function help(){
  show('help',title('潜水指南')+'<div class="guide">'+
- (desktop?'<p><b>电脑操作</b>　移动鼠标瞄准，左键发射，右键或空格换珠。也可用方向键左右微调、回车发射，按 Esc 暂停。</p>':'<p><b>左右配合</b>　左手拖动摇杆瞄准，右手点「发射」，每次一颗。松开摇杆保留方向。点头像交换当前球和备用球。</p>')+
+ (desktop?'<p><b>电脑操作</b>　移动鼠标瞄准，左键发射，右键或空格换珠。也可用方向键左右微调、回车发射，按 Esc 暂停。</p>':'<p><b>左右配合</b>　左手拖动摇杆瞄准，右手点「发射」，每次一颗。松开摇杆保留方向。点「换色」换上键里显示的备用包子，左手可以继续瞄准。也可以点发射手头像换色。</p>')+
  '<p><b>软糖小包子</b>　沿轨道把同色小包子凑成相邻的 3 颗或更多就能消除，最后几颗也一样。看颜色和额头的小图案来配对。</p>'+
  '<p><b>快速补珠</b>　场上珠子太少时，后续的珠子会加速入场。冰封时只在入口补珠，靠近漩涡的珠子和光环倒计时仍会停住。</p>'+
  '<p><b>暴击</b>　每次消除都可能触发，得分翻倍，珠链额外退 1 格。关卡越靠后、所选难度越高，暴击率和连击奖励上限越高。</p>'+
@@ -582,19 +612,27 @@ $('#shareGame').onclick=shareGame
 $('#getIOS').onclick=()=>install(true)
 gameButton($('#pause'),settingsPage)
 gameButton($('#levels'),()=>map(Math.floor((settings.level-1)/12)))
-const stick=$('#stick'),knob=$('#stick b'),fire=$('#fire')
-let trigger=null,avatarTap=null
+const stick=$('#stick'),knob=$('#stick b'),fire=$('#fire'),swapButton=$('#swap')
+const spare=$('#spareBun').getContext('2d')
+let spareColor=-1
+function drawSpare(g){
+ if(spareColor===g.next)return
+ spareColor=g.next
+ Art.preview(spare,g.next)
+ swapButton.setAttribute('aria-label','换色，换成'+['红','蓝','黄','绿','紫','粉'][g.next]+'色包子')
+}
+let trigger=null,swapping=null,avatarTap=null
 function release(el,id){
  if(id!=null&&el.hasPointerCapture(id))el.releasePointerCapture(id)
 }
 function resetStick(){
- const l=pressed?.id,r=trigger,a=avatarTap?.id
- pressed=null;trigger=null;avatarTap=null
+ const l=pressed?.id,r=trigger,s=swapping,a=avatarTap?.id
+ pressed=null;trigger=null;swapping=null;avatarTap=null
  if(stage)stage.aiming=false
  stick.classList.remove('active')
- fire.classList.remove('down')
+ fire.classList.remove('down');swapButton.classList.remove('down')
  knob.style.transform=''
- release(stick,l);release(fire,r);release(board,a)
+ release(stick,l);release(fire,r);release(swapButton,s);release(board,a)
 }
 function steer(e){
  if(e.pointerId!==pressed?.id||modal)return
@@ -610,7 +648,7 @@ function steer(e){
 function accept(e){
  return e.button===0&&!modal&&game.active&&!game.wait
 }
-// The two controls capture different fingers. Releasing the stick recentres
+// Each control captures its own finger. Releasing the stick recentres
 // the knob but keeps the last angle, even when the firing finger is held.
 stick.addEventListener('pointerdown',e=>{
  if(e.button!==0||modal||!game.active||pressed||(game.wait&&game.wave===game.spec.waves))return
@@ -641,6 +679,22 @@ function releaseFire(e){
  if(e.pointerId!==trigger)return
  trigger=null;fire.classList.remove('down')
 }
+// Switch on contact, even when the other thumb is steering. The synthetic
+// click following a touch must not undo the switch.
+swapButton.addEventListener('pointerdown',e=>{
+ if(!accept(e)||swapping!==null)return
+ e.preventDefault();unlock()
+ swapping=e.pointerId;swapButton.setPointerCapture(swapping)
+ swapButton.classList.add('down')
+ game.swap()
+})
+swapButton.addEventListener('click',e=>{
+ if(!modal&&e.detail===0){unlock();game.swap()}
+})
+function releaseSwap(e){
+ if(e.pointerId!==swapping)return
+ swapping=null;swapButton.classList.remove('down')
+}
 function boardPoint(e){
  const r=board.getBoundingClientRect()
  return {x:(e.clientX-r.left)*W/r.width-game.center.x,y:(e.clientY-r.top)*H/r.height-game.center.y}
@@ -651,7 +705,7 @@ function setDesktop(on){
    document.documentElement.classList.toggle('desktop',on)
    resetStick();fitCanvas()
  }
- board.setAttribute('aria-label',on?'弹珠轨道，移动鼠标瞄准，左键发射，右键或空格换珠':'弹珠轨道，左手摇杆瞄准，右手按键发射，点头像换珠')
+ board.setAttribute('aria-label',on?'弹珠轨道，移动鼠标瞄准，左键发射，右键或空格换珠':'弹珠轨道，左手摇杆瞄准，右手点换色或发射')
 }
 setDesktop(desktop)
 // Mouse aiming follows the pointer, including shots past the edge of the track.
@@ -688,6 +742,7 @@ board.addEventListener('pointerdown',e=>{
 for(const ev of ['pointerup','pointercancel','lostpointercapture']){
  stick.addEventListener(ev,releaseAim)
  fire.addEventListener(ev,releaseFire)
+ swapButton.addEventListener(ev,releaseSwap)
  board.addEventListener(ev,e=>{
    if(e.pointerId!==avatarTap?.id)return
    if(ev==='pointerup'&&!modal&&Math.hypot(e.clientX-avatarTap.x,e.clientY-avatarTap.y)<14)game.swap()
@@ -697,6 +752,8 @@ for(const ev of ['pointerup','pointercancel','lostpointercapture']){
 $('#app').oncontextmenu=()=>false
 window.addEventListener('blur',resetStick)
 window.addEventListener('resize',()=>{resetStick();fitCanvas()})
+// Safari can finish applying the safe-area and split view sizes after resize.
+if(window.ResizeObserver)new ResizeObserver(fitCanvas).observe(board)
 // On touch screens, Safari may wait for the end of the first tap to unlock audio.
 if(appleTouch)document.addEventListener('touchend',()=>{
  if(unlocked&&(!ac||ac.state!=='running'||music.paused))unlock()

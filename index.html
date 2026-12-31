@@ -58,7 +58,8 @@
    <button class="round" id="levels" aria-label="选择关卡"><svg><use href="#levelsIcon"/></svg></button>
  </header>
  <div id="field">
-    <canvas width="1260" height="1650" id="board" aria-label="弹珠轨道，左手摇杆瞄准，右手按键发射，点头像换珠"></canvas>
+    <canvas id="track" aria-hidden="true"></canvas>
+    <canvas width="420" height="550" id="board" aria-label="弹珠轨道，左手摇杆瞄准，右手按键发射，点换色键换珠"></canvas>
     <div id="banner" role="status"></div>
  </div>
  <div id="tip"></div>
@@ -74,6 +75,18 @@
      <div class="dial"><span id="combo"></span><span id="dialText"></span></div>
      <div class="range">距漩涡 <b id="distance"></b></div>
    </div>
+   <button id="swap" aria-label="换色，交换当前和备用包子">
+     <span class="switchFace">
+       <span class="spare">
+         <canvas width="108" height="108" id="spareBun" aria-hidden="true"></canvas>
+         <svg viewBox="0 0 52 44" aria-hidden="true">
+           <path d="M4 23A22 21 0 0 1 37 5M48 21A22 21 0 0 1 15 39"/>
+           <path d="M30 9L39 6 36 0M22 35L13 38 16 44"/>
+         </svg>
+       </span>
+       <b>换色</b>
+     </span>
+   </button>
    <button id="fire" aria-label="右手发射">
      <span class="shell">
        <svg viewBox="0 0 48 40" aria-hidden="true">
