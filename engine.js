@@ -1,7 +1,7 @@
 /* Fixed-step simulation. Arc lengths increase from the inlet towards the whirlpool. */
 (function (root) {
 'use strict'
-const FINISH_COUNT=6, REFILL_COUNT=12
+const REFILL_COUNT=12
 const W=420, H=550, D=32, TOTAL=96, TAU=2*Math.PI
 const seas=['珊瑚浅湾','薄荷海峡','琉璃群岛','落日环礁','月光水道','极光冰海','星砂深渊','彩虹之心']
 const shapes=['珍珠回廊','贝壳螺旋','潮汐之心','沙漏海沟','水母伞','浪花双湾','鲸尾弯','海龙卷','月牙礁','灯笼鱼','海马弯','环形洋流']
@@ -102,7 +102,7 @@ class Game {
  loadWave(){
    this.wave++
    this.missRun=0;this.surge=0;this.surgeSpeed=0
-   this.chain=[];this.frozen=0;this.current=0;this.finishing=false
+   this.chain=[];this.frozen=0;this.current=0
    this.pull=0;this.streak=0;this.lastScore=-9
    this.tide=null;this.rush=0;this.cooldown=Math.max(3,7-this.spec.level*.055)-(this.spec.hard?1:0)
    const {count,colors,pairs,level,gap}=this.spec
@@ -236,7 +236,7 @@ class Game {
    const options=[],pairs=[]
    for(let i=0;i<this.chain.length;i++){
      const b=this.chain[i]
-     if(b.s<0||(this.finishing&&!this.visible(b)))continue
+     if(b.s<0)continue
      options.push(b.c)
      if(b.c===this.chain[i+1]?.c&&this.visible(b))pairs.push(b.c)
    }
@@ -247,7 +247,7 @@ class Game {
    return from[Math.floor(this.rand()*from.length)]
  }
  refresh(){
-   const available=c=>this.chain.some(b=>b.s>=0&&b.c===c&&(!this.finishing||this.visible(b)))
+   const available=c=>this.chain.some(b=>b.s>=0&&b.c===c)
    if(!available(this.ammo))this.ammo=this.pick(true)
    if(!available(this.next))this.next=this.pick(false,this.ammo)
  }
@@ -298,12 +298,6 @@ class Game {
    const a=this.chain
    let i=hit.idx
    const b=a[i]
-   // Finish shots still have to hit the correct colour. Resolve contact
-   // before insertion so a successful shot cannot push a neighbour ahead.
-   if(this.finishing&&shot.c===b.c){
-     this.check(i,1,true)
-     return
-   }
    const p=this.path.pos(b.s)
    const before=this.path.pos(b.s-2),after=this.path.pos(b.s+2)
    const dot=(hit.x-p.x)*(after.x-before.x)+(hit.y-p.y)*(after.y-before.y)
@@ -317,13 +311,13 @@ class Game {
      this.streak=0;this.emit('stick',{...this.path.pos(piece.s),c:piece.c,fromX:hit.x,fromY:hit.y,id:piece.id})
    }
  }
- check(i,depth,direct=false){
+ check(i,depth){
    const a=this.chain,c=a[i].c
    let l=i,r=i
    while(l>0&&a[l-1].c===c&&a[l].s-a[l-1].s<=D+.01&&a[l-1].s>=0)l--
    while(r<a.length-1&&a[r+1].c===c&&a[r+1].s-a[r].s<=D+.01)r++
-   if(!direct&&r-l<2)return false
-   this.pop(a.slice(l,r+1),depth,direct)
+   if(r-l<2)return false
+   this.pop(a.slice(l,r+1),depth)
    return true
  }
  rewind(steps){
@@ -333,7 +327,7 @@ class Game {
    this.pull+=amount
    return amount/D
  }
- pop(group,depth,direct=false){
+ pop(group,depth){
    const dead=new Set(group)
    const a=this.chain
    const triggered=this.triggerSkills(dead)
@@ -350,8 +344,7 @@ class Game {
    this.streak=this.elapsed-this.lastScore<4?this.streak+1:1
    this.best=Math.max(this.best,this.streak);this.lastScore=this.elapsed
    const critical=this.luck()*100<this.spec.critRate
-   // As with a normal triple, include the fired pearl in the score.
-   const base=Math.round(100*(dead.size+Number(direct))*(1+.17*Math.min(this.streak-1,8)+.45*(depth-1)))
+   const base=Math.round(100*dead.size*(1+.17*Math.min(this.streak-1,8)+.45*(depth-1)))
    const gain=critical?2*base:base
    if(critical){this.crits++;this.critAt=this.elapsed}
    this.score+=gain
@@ -362,19 +355,15 @@ class Game {
      const shift=D*.5-this.head.s
      for(const b of this.chain)b.s+=shift
    }
-   const enterFinish=!this.finishing&&this.chain.length>0&&this.chain.length<=FINISH_COUNT
-   if(enterFinish)this.finishing=true
    const recoil=this.rewind(Math.min(3,this.streak-1)+(critical?1:0))
    const awarded=this.awardSkills()
    this.hitStop=critical?.088:depth>1?.075:.038
    this.emit('pop',{points,awarded,gain,depth,triggered,recoil,critical,combo:this.streak})
    if(!this.chain.length){
-     this.finishing=false
      this.wait=this.wave<this.spec.waves ? .24 : .72
      this.shot=null;this.emit('clear')
    }else{
      this.refresh()
-     if(enterFinish)this.emit('finishRun')
    }
  }
  move(dt){
@@ -384,15 +373,10 @@ class Game {
    // Watch the queue itself: a separated group near the exit can mask
    // an almost empty board. Only the rearmost group gets the refill boost.
    const deficit=-a[Math.max(0,a.length-REFILL_COUNT)].s
-   const refill=deficit>0?Math.min(440,52+deficit*5,deficit/dt):0
+   const refill=deficit>0?Math.min(540,100+deficit*6,deficit/dt):0
    const feed=this.spec.calm||a[0].s>=0?0:clamp((this.path.len*.58-this.head.s)*.65,0,168)
-   // The last few roll faster in open water, easing back to normal
-   // before the danger zone. Ice and combo rewind retain priority.
-   const sparse=clamp((REFILL_COUNT-a.length)/(REFILL_COUNT-FINISH_COUNT),0,1)
-   const room=clamp((this.remaining/D-9)/6,0,1)
-   const base=this.spec.pace*(fast?1.25:1)
-   const cruise=D*(this.spec.calm?1.2:this.spec.hard?2.25:1.8)
-   const pace=this.frozen>0?0:base+Math.max(feed,(cruise-base)*sparse*room)
+   // Keep normal pace once the queue is empty, including the final few.
+   const pace=this.frozen>0?0:this.spec.pace*(fast?1.25:1)+feed
    let speed=pace,start=0
    // A free front segment snaps back if its rear matches the following group.
    // Otherwise the rear group catches up. Re-check joins for cascading matches.
@@ -484,7 +468,7 @@ class Game {
    }
  }
 }
-const api={Game,FINISH_COUNT,config,seas,shapes,makePath,W,H,D,TOTAL,TAU,clamp}
+const api={Game,config,seas,shapes,makePath,W,H,D,TOTAL,TAU,clamp}
 if(typeof module!=='undefined')module.exports=api
 else root.Coral=api
 })(globalThis)

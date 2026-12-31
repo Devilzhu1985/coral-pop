@@ -290,7 +290,7 @@ body #tip.critical{max-width:100%;padding:0 .8em}
 .buddy[data-mood="pout"] .portrait{animation:nope .44s ease}
 .buddy[data-mood="gasp"] .portrait{animation:nod .28s ease}
 .buddy[data-mood="cry"] .portrait{animation:sniffle 1.6s ease-in-out infinite}
-#app[inert] .buddy *{animation-play-state:paused}
+#app[inert] .buddy:not([data-mood="cry"]) *{animation-play-state:paused}
 @keyframes twinkle{from{transform:scale(.76) rotate(-20deg)}to{transform:translateY(-55%) rotate(16deg)}}
 @keyframes nod{40%{transform:translateY(3%) rotate(-5deg)}70%{transform:translateY(-4%) rotate(4deg)}}
 @keyframes hooray{30%{transform:translateY(-6%) rotate(-4deg)}65%{transform:rotate(3deg)}}
@@ -323,5 +323,3 @@ header{width:94%}
  .prize .actions .secondary{font-size:14px}
  .text{padding-left:5px;padding-right:5px}
 }
-#readings.finishing:not(.tide) .wave,#tip.finishing:not(.critical){color:#fff08d;text-shadow:0 2px 0 #87460d,0 0 5px #632f00;-webkit-text-stroke:2.5px #674212}
-#readings.finishing:not(.tide) #leftCount{color:#fffbd1}

@@ -1,15 +1,15 @@
 'use strict'
 const Art=(()=>{
- const {W,H,D,TAU,clamp,FINISH_COUNT}=Coral
+ const {W,H,D,TAU,clamp}=Coral
  const pic=name=>{const i=new Image;i.src='./assets/'+name+'.webp';return i}
  const hero=pic('diver-q')
  const palettes=[
-   ['#ff5059','#fff0b4','#ff1e46','#a3033d','#ff9195'],
-   ['#37cffd','#dbffff','#0089fe','#3031ac','#86fcff'],
+   ['#ff7d7b','#fff2d4','#ff364c','#b60636','#ffba8c'],
+   ['#61e8ff','#e4ffff','#22b0ff','#2749bf','#86fcff'],
    ['#ffdc3a','#fffed1','#ffa408','#da5307','#fff96a'],
    ['#64f774','#f3ffc3','#07cb70','#007d62','#c6ff80'],
-   ['#c77aff','#ffe2ff','#9d3df9','#5117b6','#ff9eff'],
-   ['#ff93d3','#fff2f9','#ff48bd','#a60b92','#ffbcfc']
+   ['#c996ff','#ffeaff','#a560ff','#5622ae','#eeaaff'],
+   ['#ffc2e1','#fff5fc','#ff85c9','#cf3088','#ffe3f3']
  ]
  function layer(w,h,scale=1){
    const c=document.createElement('canvas')
@@ -46,35 +46,90 @@ const Art=(()=>{
    }else {for(let i=0;i<6;i++){c.rotate(TAU/6);c.moveTo(0,0);c.quadraticCurveTo(8,-9,0,-10);c.quadraticCurveTo(-7,-8,0,0)}}
    c.closePath()
  }
- const orbs=palettes.map(([mid,high,base,low,shine],i)=>{
+ // Cache the buns at high resolution. Only transforms and sprite selection
+ // run per frame, including for the ammo previews on small screens.
+ function bakeBun([mid,high,base,low,shine],i,face){
    const c=layer(48,48,4)
    c.translate(24,24)
-   const edge=stops(c.createLinearGradient(0,-20,0,20),high,mid,low,low)
-   circle(c,0,1,20.7,'#001432aa')
-   circle(c,0,0,20,edge)
-   const glass=c.createRadialGradient(-5,-10,0,-1,-3,22)
-   ;[[0,high],[.32,mid],[.62,base],[.87,low],[1,mid]].forEach(([p,k])=>glass.addColorStop(p,k))
-   circle(c,0,0,18.7,glass)
-   c.save();c.clip()
-   c.fillStyle=stops(c.createRadialGradient(3,18,1,3,18,13),shine,shine+'77',shine+'00')
-   c.fillRect(-20,-20,40,40)
+   c.lineJoin=c.lineCap='round'
+   const skin=new Path2D('M-20 4 C-20 -7 -14.5 -13.6 -7 -15 Q-5 -16.7 -2 -16.4 Q0 -18.6 3 -16.6 Q6 -17 8 -14.9 C16 -13.4 20 -5.5 20 4 C20 13.9 11 17.5 0 17.5 C-11 17.5 -20 13.9 -20 4Z')
+   c.save();c.translate(0,1.2);c.strokeStyle='#00152fbc';c.lineWidth=1.7;c.stroke(skin);c.restore()
+   const jelly=c.createRadialGradient(-6,-10,1,0,0,21)
+   ;[[0,high],[.25,mid],[.67,base],[.94,low],[1,base]].forEach(([p,k])=>jelly.addColorStop(p,k))
+   c.fillStyle=jelly;c.fill(skin)
+   c.strokeStyle=stops(c.createLinearGradient(0,-16,0,17),high,mid,low);c.lineWidth=1.3;c.stroke(skin)
+   c.save();c.clip(skin)
+   const oval=(x,y,w,h,r,fill)=>{
+     c.beginPath();c.ellipse(x,y,w,h,r,0,TAU);c.fillStyle=fill;c.fill()
+   }
+   // Light from the water bounces back through the curved base.
+   const bounce=stops(c.createRadialGradient(1,17,0,1,17,22),shine,mid+'bc',high+'00')
+   oval(0,10,22,14,0,bounce)
+   c.strokeStyle=shine+'8f';c.lineWidth=1.15
+   c.beginPath();c.moveTo(-16,10);c.bezierCurveTo(-10,18,10,18,16,10);c.stroke()
+   // Pinched folds meet just under the little knot.
+   for(const k of [-1,1]){
+     c.save();c.scale(k,1)
+     for(const [x,y,s] of [[16,-3,7],[7,-5,2.5]]){
+       c.beginPath();c.moveTo(s,-16.5);c.quadraticCurveTo(x-2,-12,x,y)
+       c.quadraticCurveTo(x-3.7,-11,s-2,-16)
+       c.fillStyle=low+'5e';c.fill()
+       c.beginPath();c.moveTo(s-2.2,-15.8);c.quadraticCurveTo(x-4,-11,x-.9,y)
+       c.strokeStyle=high+'8e';c.lineWidth=1.05;c.stroke()
+     }
+     c.restore()
+   }
+   oval(-10.8,-9,4.3,1.95,-.69,'#ffffffba')
+   oval(-15.5,-4,1.25,1.65,.46,'#ffffffc2')
+   oval(.2,-15.8,1.85,.79,-.1,'#ffffffc4')
+   // Retain a shape cue for each colour. The icon sits above the eyes.
+   c.save();c.translate(0,-6.7);c.scale(.40,.40);symbol(c,i)
+   c.strokeStyle=low+'aa';c.lineWidth=2.5;c.stroke();c.fillStyle=high;c.fill();c.restore()
+   c.translate(0,1.25)
+   const ink='#29162b'
+   for(const k of [-1,1]){
+     const x=k*8
+     oval(k*12.1,8.15,4,2.2,k*-.18,i===0||i===5?'#ffaba5':'#ff7587cf')
+     for(const j of [-1,1])oval(k*12.1+j*1.15,8.1,.61,1.05,.31,'#fff5dec4')
+     if(face==='squeeze'||face==='blink'){
+       c.beginPath()
+       if(face==='blink'){
+         c.moveTo(x-3,3.7);c.quadraticCurveTo(x,6.1,x+3,3.7)
+       }else{
+         c.moveTo(x+k*2.4,.2);c.lineTo(x-k*2,3.2);c.lineTo(x+k*2.4,5.2)
+       }
+       c.lineWidth=2.35;c.strokeStyle=ink;c.stroke()
+     }else{
+       oval(x,3.35,3.12,3.8,k*.05,ink)
+       oval(x,5.4,1.9,1,0,'#834361')
+       circle(c,x-1,1.85,1.37,'#fff')
+       circle(c,x+.98,4.8,.68,'#fff6f4')
+       if(face==='oh'){
+         c.beginPath();c.moveTo(x-1.9*k,-3.6);c.lineTo(x+1.6*k,-2.3)
+         c.strokeStyle=ink;c.lineWidth=1.55;c.stroke()
+       }
+     }
+   }
+   if(face==='oh')oval(0,9,2,2.5,0,ink)
+   else if(face==='squeeze'){
+     oval(0,8.3,3.45,3.15,0,ink);oval(0,9.65,2.22,1.26,0,'#ff8994')
+   }else{
+     c.beginPath();c.moveTo(-3,7.2);c.bezierCurveTo(-2,11.5,2,11.5,3,7.2)
+     c.strokeStyle=ink;c.lineWidth=1.94;c.stroke()
+   }
    c.restore()
-   c.lineJoin='round';c.lineCap='round'
-   c.save();c.translate(0,1.3);c.scale(.85,.85);symbol(c,i)
-   c.lineWidth=2.3;c.strokeStyle=low+'a6';c.stroke()
-   c.fillStyle=high+'cb';c.fill();c.restore()
-   c.beginPath();c.ellipse(-5,-10,10,5,-.34,0,TAU)
-   c.fillStyle=stops(c.createLinearGradient(0,-16,0,-5),'#ffffffe8','#ffffff0a');c.fill()
-   c.beginPath();c.ellipse(-8,-12,5,2.5,-.55,0,TAU);c.fillStyle='white';c.fill()
-   circle(c,-13.5,-6,1.65,'#ffffffdb')
-   c.beginPath();c.arc(0,0,16,.45,1.52);c.strokeStyle=shine+'a6';c.lineWidth=1.5;c.stroke()
-   circle(c,12,9,1.15,'#ffffffc0')
    return c.canvas
- })
- function orb(c,id,x,y,d=D){
+ }
+ const buns=palettes.map((p,i)=>({
+   smile:bakeBun(p,i,'smile'),blink:bakeBun(p,i,'blink'),
+   squeeze:bakeBun(p,i,'squeeze'),oh:bakeBun(p,i,'oh')
+ }))
+ function bun(c,id,x,y,d=D,face='smile',stretch=1,tilt=0){
    if(d<=0)return
    const s=d*1.2
-   c.drawImage(orbs[id],x-s/2,y-s/2,s,s)
+   c.save();c.translate(x,y);c.rotate(tilt);c.scale(stretch,1/stretch)
+   c.drawImage(buns[id][face],-s/2,-s/2,s,s)
+   c.restore()
  }
  // Keep the outer colour readable even on a small screen. Each power has
  // a different silhouette as well as a glint that travels around its rim.
@@ -86,7 +141,8 @@ const Art=(()=>{
    star(c,Math.cos(angle)*15,Math.sin(angle)*15,3.9,4,.27)
    c.fillStyle='#fff9d0';c.fill()
    c.lineJoin='round';c.lineCap='round'
-   c.scale(.88,.88)
+   c.translate(0,-8.1);c.scale(.66,.66)
+   circle(c,0,0,11.8,'#351742d9','#ffed8e',1.75)
    if(skill==='bomb'){
      c.beginPath();c.moveTo(3,-5);c.quadraticCurveTo(4,-12,8,-8)
      c.lineWidth=3;c.strokeStyle='#743523';c.stroke()
@@ -259,7 +315,7 @@ const Art=(()=>{
      c.globalAlpha=1-k*k
      c.save();c.scale(1-.9*k,1+.22*Math.sin(k*Math.PI)-.9*k*k)
      c.rotate(-s.angle)
-     orb(c,s.c,0,0,32)
+     bun(c,s.c,0,0,32,'oh')
      c.restore()
    }
    // Two travelling pressure arcs and an inward spray, distinct from a scoring pop.
@@ -293,6 +349,7 @@ const Art=(()=>{
      this.c=el.getContext('2d')
      this.board=makeTrack(g.path);this.game=g
      this.awards=[];this.flares=[];this.sparks=[];this.words=[];this.rings=[];this.shake=0;this.punch=0;this.time=0
+     this.pops=[];this.motion=new WeakMap();this.lossAge=null
      this.aiming=false;this.reduce=false;this.beat=0;this.swirl=0;this.splashes=[];this.landing=null;this.kick=0;this.kickAngle=g.angle
    }
    launch(s){this.kick=1;this.kickAngle=s.angle}
@@ -371,11 +428,12 @@ const Art=(()=>{
      const strong=critical||depth>1||triggered||combo>3
      this.shake=this.reduce?0:strong?6:2.3;this.punch=.23
      for(let {x,y,c} of points){
-       this.rings.push({x,y,c,d:0})
+       if(!this.reduce)this.pops.push({x,y,c,age:0})
+       this.rings.push({x,y,c,d:this.reduce?0:-.27})
        const amount=this.reduce?3:Math.max(5,Math.min(17,140/n))
        for(let j=0;j<amount;j++){
          const a=Math.random()*TAU,s=45+Math.random()*186
-         this.sparks.push({x,y,c,dx:s*Math.cos(a),dy:s*Math.sin(a),life:.34+.43*Math.random(),size:Math.random()*4+2,shape:j%4})
+         this.sparks.push({x,y,c,delay:this.reduce?0:.105,dx:s*Math.cos(a),dy:s*Math.sin(a),life:.34+.43*Math.random(),size:Math.random()*4+2,shape:j%4})
        }
      }
      if(critical&&!this.reduce)for(let j=0;j<18;j++){
@@ -385,11 +443,121 @@ const Art=(()=>{
      const chain=combo>1?combo+' 连击':''
      const back=recoil>=.99?'退 '+Math.floor(recoil+.01)+' 格':''
      this.words.push({str:'+'+gain,critical,sub:[chain,back].filter(Boolean).join('  «  '),
-       x:clamp(mid.x,88,W-88),y:clamp(mid.y,critical?102:74,H-30),time:0,strong})
+       x:clamp(mid.x,88,W-88),y:clamp(mid.y,critical?102:74,H-30),time:this.reduce?0:-.15,strong})
+   }
+   drawBun(c,b,t,dt){
+     const {path,frozen}=this.game,p=path.pos(b.s)
+     const landing=this.landing
+     let size=1,stretch=1,angle=0,face='smile'
+     if(!this.reduce){
+       // Tie the wobble to distance so it stops under ice and reverses on a combo.
+       let prev=this.motion.get(b)
+       if(!prev){prev={s:b.s,speed:0};this.motion.set(b,prev)}
+       if(dt){
+         const speed=clamp((b.s-prev.s)/dt,-320,320)
+         prev.speed+=(speed-prev.speed)*Math.min(1,dt*18)
+         prev.s=b.s
+       }
+       const v=prev.speed,k=Math.min(1,Math.abs(v)/45)
+       const q=path.pos(b.s+6),r=path.pos(b.s-6)
+       const slope=(q.y-r.y)/12
+       const spring=Math.sin(b.s*.082+b.id*2.17)
+       angle=k*(.075*spring+.15*slope*Math.sign(v))
+       stretch+=k*.056*spring
+       if(this.game.status==='ready')stretch+=.019*Math.sin(t*3.8+b.id*.9)
+       p.y-=k*(.8-.8*spring)
+       if(!frozen&&(t+b.id*1.39)%4.6<.11)face='blink'
+       if(v<-100)face='oh'
+       if(landing?.id===b.id){
+         const u=clamp(landing.age/.13,0,1),weight=(1-u)**3
+         p.x+=(landing.fromX-p.x)*weight;p.y+=(landing.fromY-p.y)*weight
+         stretch+=.24*Math.sin(landing.age*36)*Math.exp(-landing.age*9)
+         if(landing.age<.09)face='squeeze'
+         if(u<1)circle(c,p.x,p.y,16+u*10,null,'rgba(205,255,255,'+(1-u)*.82+')',2)
+       }
+       if(b.s<D)size+=.13*Math.sin(Math.PI*b.s/D)
+     }
+     bun(c,b.c,p.x,p.y,D*size*clamp((b.s+15)/24,.32,1),face,stretch,angle)
+     if(b.skill&&b.s>=0)skillMark(c,b.skill,p.x,p.y,t,this.reduce)
+     if(frozen>0)circle(c,p.x,p.y,15,'#8cffff35','#b1ffff',1.6)
+   }
+   drawPops(c,dt){
+     for(const p of this.pops){
+       const u=clamp(p.age/.19,0,1)
+       const swell=Math.sin(Math.PI*clamp(u/.64,0,1))
+       const vanish=clamp((u-.52)/.48,0,1)
+       c.save();c.globalAlpha=1-vanish**2
+       bun(c,p.c,p.x,p.y-6*u,D*(1+.27*swell)*(1-vanish**2),'squeeze',
+         1+.24*Math.sin(TAU*u)*(1-u),.12*swell)
+       c.restore()
+       p.age+=dt
+     }
+     this.pops=this.pops.filter(p=>p.age<.19)
+   }
+   // The simulation has ended. Only the renderer moves the visible pieces.
+   sink(){
+     this.lossAge=0
+     this.sinking=this.game.chain.filter(b=>b.s>=0)
+     const span=Math.max(0,this.game.path.len-this.sinking[0].s)
+     this.sinkTime=this.reduce?.12:.52+Math.min(.84,span/1700)
+     this.lossTime=this.sinkTime+(this.reduce?.16:.42)
+     this.shake=this.reduce?0:5
+     this.words=[];this.awards=[];this.flares=[]
+   }
+   drawSink(c){
+     const path=this.game.path,exit=path.pos(path.len)
+     const t=this.lossAge,a=clamp(t/this.sinkTime,0,1)
+     const end=clamp((t-this.sinkTime)/(this.lossTime-this.sinkTime),0,1)
+     if(this.reduce){
+       c.save();c.globalAlpha=1-t/this.lossTime
+       for(const b of this.sinking){
+         const p=path.pos(b.s);bun(c,b.c,p.x,p.y,D,'oh')
+       }
+       c.restore();return
+     }
+     const force=Math.sin(a*Math.PI)**.65
+     c.save();c.translate(exit.x,exit.y)
+     circle(c,0,0,92,stops(c.createRadialGradient(0,0,12,0,0,92),'#ff563ee0','#ed4e7275','#ff666600'))
+     c.scale(1+force*.26,1+force*.26)
+     portal(c,{x:0,y:0},true,this.swirl+5*t,a<1)
+     c.lineCap='round'
+     for(let j=0;j<3;j++){
+       const dir=TAU*j/3+9*t
+       c.beginPath();c.arc(0,0,30+force*8,dir,dir+1.25)
+       c.lineWidth=2+2*force;c.strokeStyle=j===1?'#ff8594':'#fff1aa';c.stroke()
+     }
+     c.restore()
+     // Accelerate down the existing path, then funnel the last few pixels in a spiral.
+     const span=path.len-this.sinking[0].s
+     const advance=(span+32)*a**1.65
+     for(const b of this.sinking){
+       const distance=Math.max(0,path.len-b.s)-advance
+       if(distance<=-32)continue
+       const pos=path.pos(path.len-Math.max(0,distance))
+       const k=clamp((28-distance)/60,0,1)
+       const spin=k*TAU+2*t,orbit=Math.sin(k*Math.PI)*9
+       bun(c,b.c,pos.x+orbit*Math.cos(spin),pos.y+orbit*Math.sin(spin),D*(1-k*k),
+         'oh',1+.1*Math.sin(b.s+t*12),k*TAU+.12*Math.sin(b.s+t*8))
+     }
+     c.save();c.translate(exit.x,exit.y)
+     if(end>0){
+       c.globalAlpha=1-end
+       circle(c,0,0,22+end*61,null,'#ffdeaa',5-4*end)
+       circle(c,0,0,14+end*45,null,'#bdfaff',2.3)
+     }
+     for(let i=0;i<24;i++){
+       const v=(i*.316+1.55*t)%1,r=25+v*v*57+end*37
+       const dir=TAU*i/24+t*6-v*2
+       c.globalAlpha=(1-v**2)*(1-end)*Math.min(1,t*6)
+       bead(c,Math.cos(dir)*r,Math.sin(dir)*r-end*26,1.5+i%4,'#f8ffff')
+     }
+     c.restore()
    }
    draw(dt){
      const c=this.c,g=this.game,{center:o,path}=g, {x,y}=o
      const t=this.time+=dt
+     const sinking=this.lossAge!==null
+     if(sinking)this.lossAge=Math.min(this.lossTime,this.lossAge+dt)
      const sway=this.reduce?0:Math.sin(t*3)*2.1
      c.setTransform(c.canvas.width/W,0,0,c.canvas.height/H,0,0)
      c.clearRect(0,0,W,H)
@@ -403,7 +571,7 @@ const Art=(()=>{
      const pulse=this.reduce?0:this.beat*this.beat
      this.swirl+=dt*(this.reduce?1:1+heat*2.95)
      drawDanger(c,path,heat,pulse)
-     portal(c,path.pos(path.len),true,this.swirl,heat>.38)
+     if(!sinking||this.reduce)portal(c,path.pos(path.len),true,this.swirl,heat>.38)
      if(!this.reduce)for(let i=0;i<22;i++){
        const px=12+(i*71)%398+Math.sin(t+i)*7,py=H-((t*12+i*131)%H)
        if(i%5===1){
@@ -411,60 +579,36 @@ const Art=(()=>{
        }else circle(c,px,py,.85+i%3*.33,'#8affff95')
      }
      const {angle:a}=g,dx=Math.cos(a),dy=Math.sin(a)
-     if(g.head)drawWake(c,g,t,this.reduce)
-     for(let b of g.chain){
-       if(b.s<-1)continue
-       const p=path.pos(b.s)
-       const landing=this.landing
-       let size=1
-       if(!this.reduce&&landing?.id===b.id){
-         const u=clamp(landing.age/.125,0,1),k=(1-u)**3
-         p.x+=(landing.fromX-p.x)*k;p.y+=(landing.fromY-p.y)*k
-         size+=.11*Math.sin(u*Math.PI)
-         circle(c,p.x,p.y,16+u*10,null,'rgba(205,255,255,'+(1-u)*.82+')',2)
+     if(sinking)this.drawSink(c)
+     else{
+       if(g.head)drawWake(c,g,t,this.reduce)
+       for(const b of g.chain)if(b.s>=-1)this.drawBun(c,b,t,dt)
+       if(heat&&g.head){
+         const p=path.pos(g.head.s)
+         circle(c,p.x,p.y,17.5+pulse*3,null,heat>.52?'#ff643c':'#ffcb36',2.4)
        }
-       orb(c,b.c,p.x,p.y,D*size*clamp((b.s+15)/24,.32,1))
-       if(b.skill&&b.s>=0)skillMark(c,b.skill,p.x,p.y,t,this.reduce)
-       if(heat&&b===g.head)circle(c,p.x,p.y,17.5+pulse*3,null,heat>.52?'#ff643c':'#ffcb36',2.4)
-       if(g.frozen>0)circle(c,p.x,p.y,15,'#8cffff35','#b1ffff',1.6)
+       this.drawAwards(c,dt)
+       if(g.tide)tideMark(c,g,t,this.reduce)
+       if(g.surge>0&&g.head){
+         const tip=path.pos(g.head.s)
+         circle(c,tip.x,tip.y,19,null,'#ff8446',3)
+       }
      }
-     this.drawAwards(c,dt)
-     if(g.tide)tideMark(c,g,t,this.reduce)
-     if(g.surge>0&&g.head){
-       const tip=path.pos(g.head.s)
-       circle(c,tip.x,tip.y,19,null,'#ff8446',3)
-     }
+     this.drawPops(c,dt)
      c.save();c.translate(x,y)
      let aura=stops(c.createRadialGradient(0,0,20,0,0,93),'#51fff790','#00edff4a','#05cfff00')
      circle(c,0,0,93,aura)
      circle(c,0,0,56,'#0524438c','#65f6ff85',1.5)
      c.save();c.lineCap='round'
-     if(g.finishing){
-       // Gold segments count down the last targets without pointing to a shot.
-       const step=TAU/FINISH_COUNT
-       const glow=this.reduce?1:.5+.5*Math.sin(t*7)
-       circle(c,0,0,59,null,'#582706ab',6)
-       for(let j=0;j<FINISH_COUNT;j++){
-         const a=j*step-Math.PI/2
-         c.beginPath();c.arc(0,0,59,a+.066,a+step-.066)
-         c.strokeStyle=j<g.chain.length?'#ffcc36':'#3985a6'
-         c.lineWidth=j<g.chain.length?3+glow:2;c.stroke()
-         if(j<g.chain.length){
-           const mid=a+step*.5
-           star(c,59*Math.cos(mid),59*Math.sin(mid),4+glow,4,.37)
-           c.fillStyle='#fffac3';c.fill()
-         }
-       }
-     }else{
-       c.rotate(t*.34);c.setLineDash([1,9])
-       circle(c,0,0,59,null,'#aafffcbc',1.8)
-     }
+     c.rotate(t*.34);c.setLineDash([1,9])
+     circle(c,0,0,59,null,'#aafffcbc',1.8)
      c.restore()
      const u=clamp(1-this.kick,0,1), recoil=this.reduce?0:Math.sin(u*Math.PI*1.65)*this.kick*this.kick*15
      c.save();c.translate(-Math.cos(this.kickAngle)*recoil,sway-Math.sin(this.kickAngle)*recoil)
      const bounce=Math.sin(this.punch/.23*Math.PI)*.11
      c.scale(1+bounce,1-bounce*.5)
      c.rotate(dx*.19+Math.sin(t*2)*.025)
+     if(sinking&&!this.reduce){const k=Math.min(1,this.lossAge*2.8);c.translate(0,9*k);c.rotate(-.26*k)}
      if(hero.naturalWidth)c.drawImage(hero,-55,-54,110,108)
      c.restore()
      c.save();c.rotate(a);c.translate(-recoil*.74,0)
@@ -482,7 +626,7 @@ const Art=(()=>{
      const scale=1-(1-reload)**3+.11*Math.sin(Math.PI*reload)
      const dist=62-recoil*.74-8*(1-reload)
      if(scale>0){
-       orb(c,g.ammo,dist*dx,dist*dy,34*scale)
+       bun(c,g.ammo,dist*dx,dist*dy,34*scale,sinking?'oh':!this.reduce&&t%3.8>3.65?'blink':'smile',1+.14*Math.sin(reload*Math.PI))
      }
      if(!this.reduce&&u<.69){
        c.save();c.rotate(this.kickAngle);c.globalAlpha=1-u/.69
@@ -491,26 +635,31 @@ const Art=(()=>{
      }
      const under=Math.sin(a)>.69?-1:1
      c.save();c.translate(0,under*57)
-     circle(c,0,0,16,'#063660','#92f7ff',1.6);orb(c,g.next,0,0,25)
+     circle(c,0,0,16,'#063660','#92f7ff',1.6);bun(c,g.next,0,0,25,sinking?'oh':'smile')
      c.strokeStyle='#d9ffff';c.lineWidth=2.5;c.lineCap='round'
      c.beginPath();c.arc(0,0,20,-.7,.64);c.stroke()
      c.beginPath();c.moveTo(21,11);c.lineTo(15,13);c.lineTo(15,7);c.stroke();c.restore()
-     if(g.frozen>0)label(c,g.frozen.toFixed(1)+' s',0,4,23,'#aeffff')
+     if(g.frozen>0&&!sinking)label(c,g.frozen.toFixed(1)+' s',0,4,23,'#aeffff')
      c.restore()
-     if(g.shot){
+     if(g.shot&&!sinking){
        const s=g.shot,ux=Math.cos(s.angle),uy=Math.sin(s.angle)
        const px=x+s.d*ux,py=y+s.d*uy
        if(!this.reduce)wake(c,px,py,s,0)
        c.save();c.translate(px,py);c.rotate(s.angle)
-       if(!this.reduce)c.scale(1.09,.94)
+       if(!this.reduce){
+         // Squish against the muzzle, stretch along the shot, then rebound.
+         const flight=clamp((s.d-54)/140,0,1)
+         const stretch=1.03+.32*Math.sin(flight*7.9-1.68)*(1-flight)
+         c.scale(stretch,1/stretch)
+       }
        c.rotate(-s.angle)
-       orb(c,s.c,0,0,33)
+       bun(c,s.c,0,0,33,this.reduce?'smile':s.d<105?'squeeze':'oh')
        c.restore()
      }
      this.kick=Math.max(0,this.kick-dt/.18)
      for(const s of this.splashes){splash(c,s,this.reduce);s.age+=dt}
      this.splashes=this.splashes.filter(s=>s.age<.45)
-     if(this.landing&&(this.landing.age+=dt)>.125)this.landing=null
+     if(this.landing&&(this.landing.age+=dt)>.37)this.landing=null
      if(this.finale!==undefined&&!this.reduce){
        this.finale+=dt
        const u=clamp(this.finale/.83,0,1)
@@ -532,21 +681,30 @@ const Art=(()=>{
      }
      this.drawFlares(c,dt)
      for(const p of this.rings){
-       p.d+=dt*3.5;c.globalAlpha=clamp(1-p.d,0,1)
+       p.d+=dt*3.5
+       if(p.d<0)continue
+       c.globalAlpha=clamp(1-p.d,0,1)
        circle(c,p.x,p.y,14+p.d*26,null,palettes[p.c][1],3*(1.1-p.d))
      }
      this.rings=this.rings.filter(p=>p.d<1)
      for(const v of this.sparks){
+       if(v.delay>0){v.delay-=dt;continue}
        v.life-=dt;v.x+=dt*v.dx;v.y+=dt*v.dy;v.dy+=dt*270;v.dx*=1-dt*2
        c.globalAlpha=clamp(v.life*3,0,1)
        const fill=palettes[v.c][v.shape===2?1:0]
        if(v.shape===0){star(c,v.x,v.y,v.size*1.6,4,.34);c.fillStyle='#fffadb';c.fill()}
-       else if(v.shape===1)circle(c,v.x,v.y,v.size,null,'#a8faff',1.2)
+       else if(v.shape===1){
+         c.save();c.translate(v.x,v.y);c.rotate(v.life*9)
+         c.fillStyle=fill;c.fillRect(-v.size,-v.size*.48,v.size*2,v.size*.96)
+         c.fillStyle='#fffc';c.fillRect(-v.size*.8,-v.size*.35,v.size,.32*v.size)
+         c.restore()
+       }
        else circle(c,v.x,v.y,v.size,fill)
      }
      this.sparks=this.sparks.filter(v=>v.life>0)
      for(const v of this.words){
        v.time+=dt
+       if(v.time<0)continue
        c.globalAlpha=clamp(3-3*v.time,0,1)
        const py=v.y-v.time*44
        const scale=this.reduce?1:1+.24*Math.sin(Math.min(1,v.time*4)*Math.PI)

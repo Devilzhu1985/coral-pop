@@ -11,12 +11,17 @@ function pacingTests(){
    last.chain=beads([1,2,2,2],-D)
    last.chain[1].skill='ice'
    last.check(2,1)
-   assert(last.finishing&&last.frozen>0&&last.head.s>=0)
+   assert(last.frozen>0&&last.head.s>=0)
    assert.equal(last.ammo,1)
    assert(last.shoot(choose(last).angle))
    step(last,.45)
-   assert.equal(last.chain.length,0,'one accurate shot ends the wave')
-   assert.equal(last.skills,1);assert.equal(last.fired,1)
+   assert.deepEqual(last.chain.map(b=>b.c),[1,1],'the final pair must stay on the track')
+   assert.equal(last.score,300)
+   assert(last.shoot(choose(last).angle))
+   step(last,.45)
+   assert.equal(last.chain.length,0,'a third matching bun ends the wave')
+   assert.equal(last.score,600)
+   assert.equal(last.skills,1);assert.equal(last.fired,2)
    step(last,1);assert.equal(last.status,'won')
 
    // After a wipe, restock from the existing queue even in calm mode.
@@ -24,9 +29,8 @@ function pacingTests(){
    refill.status='play';refill.luck=()=>.99
    refill.chain=beads(Array.from({length:20},(_,i)=>i%3).concat(4,4,4),-20*D)
    refill.check(21,1)
-   assert(!refill.finishing)
    const queue=refill.chain.slice()
-   step(refill,1.2)
+   step(refill,.9)
    assert(refill.chain.filter(b=>b.s>=0).length>=12)
    assert.deepEqual(refill.chain,queue)
    assert(refill.head.s<refill.path.len*.45)
@@ -43,12 +47,29 @@ function pacingTests(){
    assert(split.chain.filter(b=>b.s>=0).length>=12)
    assert(split.chain.at(-2).s<12*D)
  }
- const events=[]
- const f=new Game(10,name=>events.push(name))
+ // The refill boost must never accelerate a short queue that is already visible.
+ for(let count=1;count<=6;count++){
+   const end=new Game(1)
+   end.status='play';end.luck=()=>.99
+   end.chain=beads([...Array.from({length:count},(_,i)=>i%2),2,2,2],6*D)
+   end.check(count,1)
+   const {s,c}=end.head
+   end.hitStop=0
+   step(end,1)
+   assert(Math.abs(end.head.s-s-end.spec.pace)<.001)
+   end.head.skill='ice'
+   end.impact({idx:count-1,...end.path.pos(end.head.s)},{c})
+   assert.equal(end.chain.length,count+1)
+   assert.equal(end.skills,0)
+   end.impact({idx:count,...end.path.pos(end.head.s)},{c})
+   assert.equal(end.chain.length,count-1)
+   assert.equal(end.skills,1)
+ }
+ const f=new Game(10)
  f.status='play';f.luck=()=>.99
  f.chain=beads([0,1,1,0,2,0,2,2,2],8*D)
  f.check(8,1)
- assert(f.finishing)
+ assert.equal(f.chain.length,6)
  const contact=(i,c)=>{
    const p=f.path.pos(f.chain[i].s)
    f.impact({idx:i,x:p.x,y:p.y},{c})
@@ -57,22 +78,19 @@ function pacingTests(){
  assert.deepEqual(f.chain.map(b=>b.c),[0,0,2,0])
  assert.equal(f.streak,2);assert.equal(f.earned,1)
  contact(0,2);assert.equal(f.chain.length,5);assert.equal(f.streak,0)
- assert(f.finishing)
  f.angle=.42;f.pop(f.chain,1)
  assert(!f.shoot());step(f,.35)
  assert.equal(f.wave,2);assert.equal(f.angle,.42)
- assert(!f.finishing);assert.equal(f.streak,0)
- assert.deepEqual(events.filter(n=>n==='finishRun'),['finishRun'])
+ assert.equal(f.streak,0)
  assert(f.shoot())
 
  const regular=new Game(1)
  regular.chain=beads([1,0,0,1,2,2,1,0,0,0],D)
  regular.check(8,1)
  assert.equal(regular.chain.length,7)
- assert(!regular.finishing)
  const p=regular.path.pos(regular.head.s)
  regular.impact({idx:6,...p},{c:1})
- assert.equal(regular.chain.length,8,'a pair still needs a third before finish mode')
+ assert.equal(regular.chain.length,8,'a pair needs a third at every stage')
 }
 function simpleTests(){
  pacingTests()
