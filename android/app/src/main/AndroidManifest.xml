@@ -4,6 +4,8 @@
     <application android:label="珊瑚弹珠" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
         android:usesCleartextTraffic="false" android:allowBackup="true"
         android:icon="@drawable/app_icon" android:hardwareAccelerated="true">
+        <provider android:name=".MainActivity$QrProvider" android:authorities="io.github.devilzhu1985.coralpop.share"
+            android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".MainActivity" android:screenOrientation="portrait" android:exported="true"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode">
             <intent-filter>

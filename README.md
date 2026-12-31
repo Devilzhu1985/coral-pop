@@ -6,7 +6,9 @@
 
 [<img src="docs/play.png" width="215" alt="扫码打开珊瑚弹珠网页版">](https://devilzhu1985.github.io/coral-pop/)
 
-扫码直接进入游戏。Android 手机点右上角「下载安卓版」即可获取最新 APK。iPhone 用户可以点右上角「添加到主屏幕」查看操作步骤。点左上角「扫码分享」可让朋友扫码打开游戏。
+扫码直接进入游戏。Android 手机点右上角「下载安卓版」即可获取最新 APK。iPhone 用户可以点右上角「添加到主屏幕」查看操作步骤。暂停菜单和结算页都可以「扫码分享」。可让朋友当面扫码，也可发送二维码或游戏链接。安卓版的二维码也指向网页版。
+
+红衣小伙伴会在旁边为你加油。空射时她会皱鼻子，珠链快到漩涡时会捧脸，连击、暴击和过关时会举拳欢呼。中央发射手和换珠操作保持不变。
 
 ## 怎么玩
 
@@ -33,4 +35,4 @@ Android 8.0 及以上，建议使用新版 Android System WebView。下载 APK �
 
 用 GitHub Actions 的 Android 工作流构建未签名 APK，也可以在 JDK 17、Gradle 8.11.1 和 Android SDK 35 环境运行 `gradle -p android assembleRelease`。用 Android Build Tools 的 apksigner 在本地签名并验证。
 
-发布新版时更新 `android/app/build.gradle` 的 versionName 和 versionCode，版本号格式为 X.Y.Z，versionCode 为 X × 10000 + Y × 100 + Z。同步更新 `app.js` 的 gameVersion。发布网页时更新 `app.js` 的 webVersion 和 `sw.js` 的缓存名。安卓通过 versionCode 区分各版本资源路径，保留原存档域名。沿用应用 ID 和原签名密钥，创建标签为 vX.Y.Z 的正式 Release，上传签名后的 `Coral-Pop.apk` 并设为 Latest。另附同一文件的带版本号副本，如 `Coral-Pop-1.3.0.apk`。原二维码兼容旧版，1.0.2 起应用优先下载版本号对应的文件。
+发布新版时更新 `android/app/build.gradle` 的 versionName 和 versionCode，版本号格式为 X.Y.Z，versionCode 为 X × 10000 + Y × 100 + Z。同步更新 `app.js` 的 gameVersion。发布网页时更新 `app.js` 的 webVersion 和 `sw.js` 的缓存名。安卓通过 versionCode 区分各版本资源路径，保留原存档域名。沿用应用 ID 和原签名密钥，创建标签为 vX.Y.Z 的正式 Release，上传签名后的 `Coral-Pop.apk` 并设为 Latest。另附同一文件的带版本号副本，如 `Coral-Pop-1.4.0.apk`。原二维码兼容旧版，1.0.2 起应用优先下载版本号对应的文件。

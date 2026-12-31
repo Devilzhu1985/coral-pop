@@ -6,8 +6,8 @@ android {
         applicationId 'io.github.devilzhu1985.coralpop'
         minSdk 26
         targetSdk 35
-        versionCode 10300
-        versionName '1.3.0'
+        versionCode 10400
+        versionName '1.4.0'
     }
     buildFeatures { buildConfig true }
     compileOptions {
@@ -19,7 +19,8 @@ android {
 dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
 def copyGame = tasks.register('copyGame', Sync) {
     from(rootProject.projectDir.parentFile) {
-        include 'index.html', 'style.css', 'engine.js', 'app.js', 'art.js', 'assets/**', 'manifest.webmanifest'
+        include 'index.html', 'style.css', 'engine.js', 'app.js', 'art.js', 'assets/**', 'docs/play.png', 'manifest.webmanifest'
+        exclude 'assets/diver-2d01d832.webp'
     }
     into layout.buildDirectory.dir('generated/gameAssets')
 }

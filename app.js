@@ -2,8 +2,8 @@
 const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll(q))
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
-const gameVersion='1.3.0'
-const webVersion='1.3.2'
+const gameVersion='1.4.0'
+const webVersion='1.4.0'
 const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)
 const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches
 const mobileDevice=nativeApp||appleTouch||/Android|Mobile/i.test(navigator.userAgent)
@@ -131,6 +131,23 @@ function flash(){
  const f=$('#flash');f.classList.remove('go');void f.offsetWidth;f.classList.add('go')
  clearTimeout(flashTimer);flashTimer=setTimeout(()=>f.classList.remove('go'),260)
 }
+// Keep reactions on the game clock, so pausing cannot consume them.
+const buddy=$('#buddy')
+let reaction='',reactionEnd=0
+function react(mood,seconds){
+ reaction=mood;reactionEnd=stage.time+seconds
+}
+function updateBuddy(g){
+ const current=stage.time<reactionEnd?reaction:''
+ const alarm=g.pressure>.48||g.tide?.left<=2||g.rush>0
+ let mood='smile'
+ if(g.status==='lost')mood='cry'
+ else if(g.status==='won'||g.wait>0||current==='cheer')mood='cheer'
+ else if(alarm||current==='gasp')mood='gasp'
+ else if(current)mood=current
+ else if(stage.aiming||g.shot||g.status==='play')mood='focus'
+ if(buddy.dataset.mood!==mood)buddy.dataset.mood=mood
+}
 function effects(name,v){
  switch(name){
    case 'shot':
@@ -138,7 +155,7 @@ function effects(name,v){
      sample('pop',.66,1.16+v.c*.033)
      blip(670,142,.145,.16);break
    case 'miss':
-     stage.miss(v)
+     stage.miss(v);react('pout',1.12)
      game.missAt=game.elapsed
      buzz(15+v.cost*7)
      blip(245,80,.28,.16,0,'triangle')
@@ -151,6 +168,8 @@ function effects(name,v){
      sample('glass',.42,.70+v.c*.051);blip(510,240,.13,.13,0,'triangle');break
    case 'pop':{
      stage.burst(v)
+     if(v.combo>=2||v.critical||v.triggered||v.depth>1)react('cheer',1.45)
+     else react('happy',.95)
      if(v.awarded.length){
        announce(v.combo+' 连击　技能珠 +'+v.awarded.length,1.05,true)
        sample('tinkle',.56,1.08+v.awarded.length*.1,.14)
@@ -183,11 +202,12 @@ function effects(name,v){
    }
    case 'tideStart':sample('glass',.56,.68);blip(860,350,.36,.12);break
    case 'tick':sample('pop',.62,.92+v.left*.12);buzz(9);break
-   case 'tideFail':sample('splash',.74,.67);blip(245,45,.48,.19,0,'triangle');buzz(55);break
-   case 'tideWin':sample('tinkle',.69,1.25);announce('光环击破 · 退潮！',1);break
-   case 'wave':resetStick();sample('splash',.55,.95);announce('第 '+v.wave+' 波');break
+   case 'tideFail':react('gasp',1);sample('splash',.74,.67);blip(245,45,.48,.19,0,'triangle');buzz(55);break
+   case 'tideWin':react('cheer',1.25);sample('tinkle',.69,1.25);announce('光环击破 · 退潮！',1);break
+   case 'wave':reactionEnd=0;resetStick();sample('splash',.55,.95);announce('第 '+v.wave+' 波');break
    case 'clear':resetStick();if(game.wave===game.spec.waves)stage.celebrate();sample('tinkle',.65,.84,.12);blip(550,1650,.37,.14);flash();break
    case 'won':
+     updateBuddy(game)
      game.newRecord=game.infinite?game.score+endlessBase>settings.endless:game.score>(settings.high[game.spec.level]||0)
      game.unlocked=!game.infinite&&settings.open===game.spec.level&&settings.open<TOTAL
      if(game.infinite){
@@ -201,6 +221,7 @@ function effects(name,v){
      }
      save();finish(true,true);break
    case 'lost':
+     updateBuddy(game)
      if(game.infinite){settings.endless=Math.max(settings.endless,game.score+endlessBase);save()}
      sample('splash',.78,.68);blip(380,59,.59,.19,0,'triangle');buzz(75);finish(false);break
  }
@@ -211,7 +232,7 @@ function load(n,infinite=false,round=1){
  resetStick()
  game=new Game(n,effects,infinite,round,settings.mode,Math.floor(Math.random()*4294967296))
  stage=new Art.Stage(board,game);stage.reduce=!settings.motion
- shown=0;acc=0;pressed=null;displayTip='';lastWarning=-10
+ reactionEnd=0;shown=0;acc=0;pressed=null;displayTip='';lastWarning=-10
  $('#level').textContent=infinite?'无尽 '+round:'第 '+n+' 关'
  $('#water').style.filter='hue-rotate('+[0,-22,19,-43,40,-9,57,-32][game.spec.chapter%8]+'deg)'
  $('#banner').classList.remove('show')
@@ -261,11 +282,13 @@ function readings(g){
 }
 function renderUI(dt){
  const g=game, s=g.spec
- pulseDanger(dt);readings(g)
+ pulseDanger(dt);readings(g);updateBuddy(g)
  const delta=g.score+endlessBase-shown
  if(delta>0)shown+=Math.min(delta,Math.ceil(delta*dt*12))
  const formatted=shown.toLocaleString('en-US')
- if($('#score').textContent!==formatted)$('#score').textContent=formatted
+ if($('#score').textContent!==formatted){
+   $('#score').textContent=formatted;$('#score').classList.toggle('long',formatted.length>=6)
+ }
  const f=Math.round(100*g.progress)
  if($('#bar').getAttribute('aria-valuenow')!==String(f)){
    $('#bar').setAttribute('aria-valuenow',f);$('#fill').style.width=f+'%'
@@ -325,7 +348,7 @@ function settingsPage(){
    modes()+'<div class="luck">暴击率 '+game.spec.critRate+'%　·　连击单次最多送 '+game.spec.rewardCap+' 颗技能珠</div>'+(game.spec.calm?'':'<small>发数 '+game.fired+' / '+game.goal+'　·　空射 '+game.misses+'　·　超时 '+game.failed+'</small>')+
    '<div class="toggles">'+options.map(([k,s])=>btn('toggle-'+k,s+'<i></i>','toggle'+(settings[k]?' on':''))).join('')+'</div>'+
    btn('resume','继续游戏','primary')+'<div class="actions">'+btn('restart','重新开始')+btn('map','选择关卡')+'</div>'+
-   btn('help','玩法说明','text')+btn('install',nativeApp?'检查更新':'安装到手机','text')+
+   btn('help','玩法说明','text')+btn('invite','扫码分享','text invite')+btn('install',nativeApp?'检查更新':'安装到手机','text')+
    '<small class="build">'+(nativeApp?'安卓版':'网页版')+' v'+(nativeApp?gameVersion:webVersion)+'</small>')
 }
 function help(){
@@ -339,20 +362,49 @@ function help(){
  '<p><b>空射</b>　打空会断连击，原球回到备用位。连续空射使珠链多走 1、2、3 格，每次最多 3 格，冰封时也生效。命中或换波后重新算。整关零空射加分 10%。</p>'+
  '<p><b>三星目标</b>　通关得一星，在本关发数内通关再得一星，零空射且光环无超时再得一星。舒缓难度按总分评星。难度间共享解锁进度、最高分和星级。</p></div>'+btn('pause','知道了','primary'))
 }
+const qrPath='./docs/play.png'
+let qrFile,shareFrom=''
 function shareGame(){
- show('share',title('珊瑚弹珠')+'<p>用手机扫码，打开就能玩</p>'+
-   '<img class="webQR" src="./docs/play.png" alt="珊瑚弹珠网页版二维码">'+
-   '<small class="url">'+webURL+'</small>'+
-   (navigator.share?btn('share','分享游戏','primary'):navigator.clipboard?btn('copy','复制链接','primary'):'')+
-   btn('close','返回游戏','text'))
+ shareFrom=modal
+ const fromPause=shareFrom==='pause',exit=fromPause?'pause':'close'
+ const picture=nativeApp?'<a class="primary" href="coralpop://share-qr">发送二维码</a>':
+   '<a class="primary" id="saveQR" href="'+qrPath+'" download="Coral-Pop.png">保存二维码</a>'
+ const link=nativeApp?'<a class="secondary" href="coralpop://share-link">分享链接</a>':
+   navigator.share?btn('link','分享链接'):navigator.clipboard?btn('copy','复制链接'):''
+ show('share',title('珊瑚弹珠')+'<p>朋友扫码就能玩</p>'+
+   '<img class="webQR" src="'+qrPath+'" alt="珊瑚弹珠网页版二维码">'+
+   '<small class="url">'+webURL+'</small><div class="actions shareActions">'+picture+link+'</div>'+
+   btn(exit,fromPause?'返回暂停菜单':shareFrom==='result'?'返回结算':'返回游戏','text'))
+ if(!nativeApp&&navigator.canShare&&navigator.share)prepareShare($('#saveQR'))
 }
-async function sendLink(share){
+async function prepareShare(anchor){
  try{
-   if(share){await navigator.share({title:'珊瑚弹珠',url:webURL});return}
+   if(!qrFile){
+     const response=await fetch(qrPath)
+     if(!response.ok)return
+     qrFile=new File([await response.blob()],'Coral-Pop.png',{type:'image/png'})
+   }
+   if(!navigator.canShare({files:[qrFile]}))return
+   anchor.textContent='发送二维码'
+   anchor.onclick=e=>{
+     e.preventDefault()
+     sendGame('image')
+   }
+ }catch{} // The normal download link remains available.
+}
+async function sendGame(type){
+ try{
+   if(type==='image'){await navigator.share({files:[qrFile]});return}
+   if(type==='link'){await navigator.share({title:'珊瑚弹珠',url:webURL});return}
    await navigator.clipboard.writeText(webURL)
    if(modal==='share')put('[data-act="copy"]','链接已复制')
  }catch(e){
-   if(modal==='share'&&e.name!=='AbortError')put('#panel p','长按下方网址即可复制')
+   if(modal!=='share'||e.name==='AbortError')return
+   if(type==='image'){
+     const anchor=$('#saveQR')
+     anchor.onclick=null;anchor.textContent='保存二维码'
+     put('#panel p','保存二维码后即可发送给朋友')
+   }else put('#panel p','长按下方网址即可复制')
  }
 }
 function install(direct=false){
@@ -401,9 +453,9 @@ function finish(win,first=false){
  const total=g.score+endlessBase,format=num=>num.toLocaleString('en-US')
  if(!win){
    show('result',title('弹珠落入漩涡')+'<small>'+lead+'</small>'+
-     '<img class="mascot" src="./assets/diver-2d01d832.webp" alt="">'+
+     '<div class="buddy sad" data-mood="cry" role="img" aria-label="小伙伴掉眼泪了"><div class="portrait"></div></div>'+
      '<div class="big">'+format(total)+'</div><div class="tally"><div>最高连击<b>×'+g.best+'</b></div><div>最佳分数<b>'+format(record)+'</b></div></div>'+
-     '<div class="luck">暴击 '+g.crits+' 次 · 触发技能 '+g.skills+' 次</div>'+modes()+btn('restart','再来一次','primary')+btn('map','选择关卡'))
+     '<div class="luck">暴击 '+g.crits+' 次 · 触发技能 '+g.skills+' 次</div>'+modes()+btn('restart','再来一次','primary')+'<div class="actions">'+btn('map','选择关卡')+btn('invite','扫码分享')+'</div>')
    return
  }
  const chapter=!g.infinite&&n%12===0
@@ -418,13 +470,14 @@ function finish(win,first=false){
  show('result','<div class="prize'+(animate?' reveal':'')+'">'+
    '<div class="sea">'+lead+'</div>'+title(headline)+
    '<div class="treasure"><div class="rays"></div><img src="./assets/treasure.webp" alt="">'+
+   '<div class="buddy champ" data-mood="cheer" role="img" aria-label="小伙伴举拳欢呼"><div class="portrait"></div></div>'+
    '<div class="awards" aria-label="'+g.stars+' 星">'+[1,2,3].map(i=>'<div class="award">'+svg('star')+(g.stars>=i?'<span class="gold">'+svg('star')+'</span>':'')+'</div>').join('')+'</div></div>'+
    '<div class="haul"><div class="points"><span class="badge">'+badge+'</span><strong>'+format(animate?endlessBase:total)+'</strong></div>'+
    '<div class="reward'+(g.bonus?' clean':'')+'">'+reward+'</div>'+objectives+
    '<div class="resultStats">最高连击 <b>×'+g.best+'</b><i></i>最佳分数 <b>'+format(record)+'</b></div></div>'+
    '<div class="newlevel">'+svg('star')+next+svg('star')+'</div>'+
    btn('advance',last?'挑战无尽潮汐':g.infinite?'继续挑战':'下一关','primary')+
-   '<div class="actions">'+btn('map','选择关卡')+btn('restart',g.infinite?'重新挑战':'重玩本关')+'</div></div>',true)
+   '<div class="actions">'+btn('map','选关')+btn('restart',g.infinite?'重新挑战':'重玩本关')+btn('invite','扫码分享')+'</div></div>',true)
  if(!first)return
  if(ac&&settings.music&&victoryBuffer&&!document.hidden){
    victorySource=ac.createBufferSource()
@@ -477,8 +530,8 @@ function act(a){
    case 'restart':load(game.infinite?1:game.spec.level,game.infinite);break
    case 'help':help();break
    case 'install':install();break
-   case 'share':sendLink(true);break
-   case 'copy':sendLink(false);break
+   case 'invite':shareGame();break
+   case 'link':case 'copy':sendGame(kind);break
    case 'pwa':installEvent?.prompt();installEvent=null;settingsPage();break
    case 'map':map(Math.floor((settings.level-1)/12));break
    case 'prev':map(mapPage-1);break
@@ -633,7 +686,7 @@ if(appleTouch)document.addEventListener('touchend',()=>{
 },{passive:true})
 function back(){
  if(!modal&&game.active)settingsPage()
- else if(modal==='help'||(modal==='install'&&$('[data-act="pause"]')))settingsPage()
+ else if((modal==='share'&&shareFrom==='pause')||modal==='help'||(modal==='install'&&$('[data-act="pause"]')))settingsPage()
  else if(modal!=='result')closePanel()
  else map(Math.floor((settings.level-1)/12))
 }

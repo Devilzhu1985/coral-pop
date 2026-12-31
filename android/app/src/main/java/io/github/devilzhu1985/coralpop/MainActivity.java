@@ -3,6 +3,17 @@ package io.github.devilzhu1985.coralpop;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.MatrixCursor;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.InputStream;
+import java.io.FileOutputStream;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -60,6 +71,8 @@ public class MainActivity extends Activity {
                 String address = r.getUrl().toString();
                 if (r.isForMainFrame() && HOME.equals(view.getUrl())) {
                     if (address.equals("coralpop://check")) checkUpdates();
+                    if (address.equals("coralpop://share-qr")) shareGame(true);
+                    if (address.equals("coralpop://share-link")) shareGame(false);
                     if (address.equals(PAGE)) open(PAGE);
                 }
                 return !address.equals(HOME);
@@ -71,6 +84,59 @@ public class MainActivity extends Activity {
         });
         setContentView(game);
         game.loadUrl(HOME);
+    }
+
+    private static final String WEB = "https://devilzhu1985.github.io/coral-pop/";
+    private static final String QR_FILE = "Coral-Pop.png";
+    private static final Uri QR_URI = Uri.parse("content://io.github.devilzhu1985.coralpop.share/" + QR_FILE);
+
+    private void shareGame(boolean picture) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            if (picture) {
+                File cached = new File(getCacheDir(), QR_FILE);
+                try (InputStream in = getAssets().open("docs/play.png");
+                     FileOutputStream out = new FileOutputStream(cached)) {
+                    byte[] bytes = new byte[4096];
+                    for (int n; (n = in.read(bytes)) != -1;) out.write(bytes, 0, n);
+                }
+                send.setType("image/png");
+                send.putExtra(Intent.EXTRA_STREAM, QR_URI);
+                send.setClipData(ClipData.newUri(getContentResolver(), QR_FILE, QR_URI));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } else {
+                send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, "珊瑚弹珠 " + WEB);
+            }
+            startActivity(Intent.createChooser(send, picture ? "发送二维码" : "分享游戏链接"));
+        } catch (Exception e) {
+            Toast.makeText(this,"无法打开分享菜单，可以截屏发送二维码",Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // Grant the chosen app read access to just this packaged QR image.
+    public static final class QrProvider extends ContentProvider {
+        @Override public boolean onCreate() { return true; }
+        @Override public String getType(Uri uri) { return QR_URI.equals(uri) ? "image/png" : null; }
+        @Override public Cursor query(Uri uri, String[] columns, String selection, String[] args, String sort) {
+            if (!QR_URI.equals(uri)) return null;
+            if (columns == null) columns = new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
+            MatrixCursor cursor = new MatrixCursor(columns,1);
+            MatrixCursor.RowBuilder row = cursor.newRow();
+            for (String col : columns) {
+                if (OpenableColumns.DISPLAY_NAME.equals(col)) row.add(QR_FILE);
+                else if (OpenableColumns.SIZE.equals(col)) row.add(new File(getContext().getCacheDir(),QR_FILE).length());
+                else row.add(null);
+            }
+            return cursor;
+        }
+        @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+            if (!QR_URI.equals(uri) || !"r".equals(mode)) throw new FileNotFoundException();
+            return ParcelFileDescriptor.open(new File(getContext().getCacheDir(), QR_FILE),
+                    ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+        @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }
+        @Override public int delete(Uri uri, String s, String[] args) { throw new UnsupportedOperationException(); }
+        @Override public int update(Uri uri, ContentValues values, String s, String[] args) { throw new UnsupportedOperationException(); }
     }
 
     private void open(String address) {
