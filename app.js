@@ -2,7 +2,7 @@
 const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll(q))
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
-const gameVersion='1.2.0'
+const gameVersion='1.3.0'
 const repo='https://github.com/Devilzhu1985/coral-pop'
 const apk=repo+'/releases/latest/download/Coral-Pop.apk'
 const key='coralpop-save-1'
@@ -80,7 +80,8 @@ function modes(){
  return '<div class="modes">'+Object.entries(modeNames).map(([id,label])=>btn('mode-'+id,label,id===game.mode?'picked':'')).join('')+'</div>'+
    '<div class="modeHint">切换难度会重开'+(game.infinite?'无尽挑战':'本关')+'，已解锁进度保留</div>'
 }
-function announce(s,seconds=1.3){
+function announce(s,seconds=1.3,reward=false){
+ $('#banner').classList.toggle('comboGift',reward)
  $('#banner').textContent=s;$('#banner').classList.add('show')
  toastUntil=performance.now()+seconds*1000
 }
@@ -109,6 +110,10 @@ function effects(name,v){
      sample('glass',.42,.70+v.c*.051);blip(510,240,.13,.13,0,'triangle');break
    case 'pop':{
      stage.burst(v)
+     if(v.awarded.length){
+       announce(v.combo+' 连击　技能珠 +'+v.awarded.length,1.05,true)
+       sample('tinkle',.56,1.08+v.awarded.length*.1,.14)
+     }
      const pitch=540+Math.min(v.combo,10)*54
      const boom=v.triggered||v.depth>1||v.critical
      if(v.critical){
@@ -222,6 +227,7 @@ function renderUI(dt){
    $('#bar').setAttribute('aria-valuenow',f);$('#fill').style.width=f+'%'
  }
  let msg=''
+ const nextCombo=g.streak+2-g.streak%2
  const missed=g.missRun>0&&g.elapsed-g.missAt<1.45
  if(g.wait>0)msg=g.wave===s.waves?'全部清空！':'清空！'
  else if(missed)msg=(g.missRun===1?'空射':'连续空射 ×'+g.missRun)+'　·　珠链前进 '+Math.min(3,g.missRun)+' 格'
@@ -231,9 +237,9 @@ function renderUI(dt){
  else if(g.pressure>.67)msg='快消除！马上就要掉进漩涡了'
  else if(g.frozen>0)msg='冰封中 · '+g.frozen.toFixed(1)+' 秒'
  else if(g.pressure)msg='小心漩涡！打出连击让珠链后退'
- else if(g.streak>=2)msg='连击 ×'+g.streak+' · 继续消除，整串后退！'
+ else if(g.streak&&g.chain.length>=4)msg='再连消 '+(nextCombo-g.streak)+' 次 · '+nextCombo+' 连奖励 '+g.rewardSize(nextCombo)+' 颗技能珠'
  else if(g.current)msg='洋流加速！'
- else if(!g.skills)msg='击碎技能珠 · 触发爆破、冰封或彩虹'
+ else if(!g.earned&&g.chain.length>=4)msg='4 秒内连续消除两次，赢得技能珠'
  else if(g.fired<g.goal&&!s.calm)msg='省弹挑战 · 还可发射 '+(g.goal-g.fired)+' 次得星'
  else msg='点头像交换当前珠和备用珠'
  if(msg!==displayTip){
@@ -271,7 +277,7 @@ function settingsPage(){
  const options=[['music','音乐'],['fx','音效'],['motion','动效']]
  if(navigator.vibrate)options.push(['buzz','震动'])
  show('pause',title('珊瑚弹珠')+'<small>'+(game.infinite?'无尽潮汐 '+game.round:'第 '+game.spec.level+' 关')+' · '+game.spec.sea+' · '+game.spec.shape+'</small>'+
-   modes()+'<div class="luck">暴击率 '+game.spec.critRate+'%　·　每波 '+game.spec.skillCount+' 颗技能珠</div>'+(game.spec.calm?'':'<small>发数 '+game.fired+' / '+game.goal+'　·　空射 '+game.misses+'　·　超时 '+game.failed+'</small>')+
+   modes()+'<div class="luck">暴击率 '+game.spec.critRate+'%　·　连击单次最多送 '+game.spec.rewardCap+' 颗技能珠</div>'+(game.spec.calm?'':'<small>发数 '+game.fired+' / '+game.goal+'　·　空射 '+game.misses+'　·　超时 '+game.failed+'</small>')+
    '<div class="toggles">'+options.map(([k,s])=>btn('toggle-'+k,s+'<i></i>','toggle'+(settings[k]?' on':''))).join('')+'</div>'+
    btn('resume','继续游戏','primary')+'<div class="actions">'+btn('restart','重新开始')+btn('map','选择关卡')+'</div>'+
    btn('help','玩法说明','text')+btn('install',nativeApp?'检查更新':'安装到手机','text')+
@@ -279,9 +285,10 @@ function settingsPage(){
 }
 function help(){
  show('help',title('潜水指南')+'<div class="guide">'+
- '<p><b>左右配合</b>　左手拖动摇杆瞄准，右手点「发射」，每次一颗。松开摇杆保留方向。点头像交换当前球和备用球。</p><p><b>暴击</b>　每次消除都可能触发，得分翻倍，珠链额外退 1 格。关卡越靠后、所选难度越高，暴击率和技能珠密度越高。</p>'+
+ '<p><b>左右配合</b>　左手拖动摇杆瞄准，右手点「发射」，每次一颗。松开摇杆保留方向。点头像交换当前球和备用球。</p><p><b>暴击</b>　每次消除都可能触发，得分翻倍，珠链额外退 1 格。关卡越靠后、所选难度越高，暴击率和连击奖励上限越高。</p>'+
  '<p><b>连击退潮</b>　相邻 3 颗同色珠会消除。4 秒内继续消除，2 连击全链退 1 格，3 连击退 2 格，4 连击起每次退 3 格。缺口回弹造成的消除也算。入口处会留几颗珠子供瞄准。</p>'+
- '<p><b>技能藏在珠子里</b>　看外圈颜色来配对。炸弹会炸掉两边 3 格内的珠子，雪花暂停推进和光环倒计时 4 秒，彩虹清掉轨道上与它同色的珠子。技能珠被连带击碎也能触发。</p>'+
+ '<p><b>连击赢技能珠</b>　每波开局全是普通珠。2 连送 1 颗、4 连送 2 颗、6 连送 3 颗，此后每增加 2 连多送 1 颗，单次最多送 '+game.spec.rewardCap+' 颗。奖励只会把场上可用的普通珠变成技能珠，断连后仍保留。</p>'+
+ '<p><b>击碎才触发</b>　看外圈颜色来配对。炸弹会炸掉两边 3 格内的珠子，雪花暂停推进和光环倒计时 4 秒，彩虹清掉轨道上与它同色的珠子。技能珠被连带击碎也能触发。</p>'+
  '<p><b>抢消光环珠</b>　激流从第 5 关、风暴从第 3 关开始出现。倒计时结束前消掉带光环的彩珠，整串回退 2 格。超时会向漩涡多冲 3 格，风暴难度或海域最后一关多冲 4 格。舒缓难度没有光环珠。</p>'+
  '<p><b>空射</b>　打空会断连击，原球回到备用位。连续空射使珠链多走 1、2、3 格，每次最多 3 格，冰封时也生效。命中或换波后重新算。整关零空射加分 10%。</p>'+
  '<p><b>三星目标</b>　通关得一星，在本关发数内通关再得一星，零空射且光环无超时再得一星。舒缓难度按总分评星。难度间共享解锁进度、最高分和星级。</p></div>'+btn('pause','知道了','primary'))
@@ -323,7 +330,7 @@ function finish(win,first=false){
  const next=g.infinite?'下一轮 · 第 '+(g.round+1)+' 轮':last?'96 关全部完成':chapter?
    (g.unlocked?'解锁新海域 · ':'下一海域 · ')+seas[g.spec.chapter+1]:
    (g.unlocked?'已解锁':'继续挑战')+'第 '+(n+1)+' 关 · '+Coral.config(n+1).shape
- const reward='暴击 '+g.crits+' 次 · 技能 '+g.skills+' 次'+(g.bonus?' · 零空射 +10%':'')
+ const reward='暴击 '+g.crits+' 次 · 技能珠 '+g.earned+' 颗'+(g.bonus?' · 零空射 +10%':'')
  const badge=g.newRecord?'新纪录':g.infinite?'累计得分':'本关得分'
  const objectives=g.spec.calm?'':'<div class="objectives"><span class="'+(g.fired<=g.goal?'':'unmet')+'">发数 '+g.fired+'/'+g.goal+'</span><span class="'+(g.accurate?'':'unmet')+'">'+(g.accurate?'零空射 · 零超时':'空射 '+g.misses+' · 超时 '+g.failed)+'</span></div>'
  const animate=first&&settings.motion

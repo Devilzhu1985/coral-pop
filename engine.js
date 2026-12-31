@@ -68,11 +68,10 @@ function config(level,mode='normal'){
  const gap=Math.round(22-5*intro-4*x-(hard?2:calm?-6:0))
  const pairs=.55-.18*intro-.13*x-tier*.055
  const critRate=6+Math.round(20*x)+(hard?4:calm?-2:0)
- const density=.055+.055*x+.01*tier
- const skillCount=Math.max(1,Math.round(count*density))
+ const rewardCap=4+Math.min(2,Math.floor((level-1)/32))+tier
  const tides=!calm&&level>=(hard?3:5)
  return {level,chapter,section,layout,path,colors,waves,count,sea:seas[chapter%8],shape:shapes[layout],
-   gap,pairs,critRate,skillCount,tides,pace,calm,hard,
+   gap,pairs,critRate,rewardCap,tides,pace,calm,hard,
    current:!calm&&level>=13&&(section%3===2||chapter>=4),
    seconds:6.6-1.9*x-(hard?.8:0),rest:10-3.5*x-(hard?1.5:0),push:hard||boss?4:3,
    par:colors===3?.55:colors===4?.64:colors===5?.72:.79}
@@ -91,7 +90,8 @@ class Game {
    // Use separate random streams so bonus rolls never change the ammo sequence.
    this.luck=prng((level*51647+round*911+1999)^luckSeed)
    this.crits=0;this.critAt=-10
-   this.skills=0;this.score=0;this.cleared=0;this.fired=0;this.success=0
+   this.rewardRand=prng((level*23117+round*7907+7301)^luckSeed)
+   this.earned=0;this.skills=0;this.score=0;this.cleared=0;this.fired=0;this.success=0
    this.misses=0;this.bonus=0
    this.streak=0;this.best=0;this.wave=0;this.status='ready';this.wait=0
    this.elapsed=0;this.frozen=0;this.fireDelay=0;this.hitStop=0
@@ -117,7 +117,6 @@ class Game {
      this.chain.unshift({s:start-i*D,c,id:++this.sequence})
    }
    this.ammo=this.pick(true);this.next=this.pick(false,this.ammo)
-   this.seedSkills()
    this.angle=-Math.PI/2
    // The opening shot teaches a match with the launcher at rest.
    if(level===1&&!this.spec.hard){
@@ -129,24 +128,34 @@ class Game {
    }
    this.updateDanger()
  }
- seedSkills(){
-   const {level,skillCount}=this.spec
-   const stride=this.chain.length/skillCount
-   // Stagger skill pearls across the wave. Give an exposed pair a slight
-   // preference, but keep enough space for a blast or cascade to matter.
-   const first=(level+this.wave-2)%3
-   for(let i=0;i<skillCount;i++){
-     const lo=Math.ceil(i*stride),hi=Math.ceil((i+1)*stride)-1
-     const offset=(i+.28+this.luck()*.44)*stride
-     let best=lo,rank=-Infinity
-     for(let j=lo+1;j<hi;j++){
-       const k=this.chain.length-1-j,b=this.chain[k]
-       const paired=this.chain[k+1]?.c===b.c||this.chain[k-1]?.c===b.c
-       const value=(paired?3:0)+(b.s>=0&&this.visible(b)?4:0)-Math.abs(offset-j)
-       if(value>rank){rank=value;best=j}
-     }
-     this.chain[this.chain.length-1-best].skill=['bomb','ice','rainbow'][(i+first)%3]
+ // Deal rewards only after all effects of the scoring group have resolved.
+ // Promoted pearls keep their colours and are never part of that same blast.
+ rewardSize(combo){
+   return combo>=2&&combo%2===0?Math.min(combo/2,this.spec.rewardCap):0
+ }
+ awardSkills(){
+   const count=this.rewardSize(this.streak),awarded=[]
+   if(!count||!this.chain.length)return awarded
+   const obstacles=[],candidates=[]
+   for(const b of this.chain){
+     if(b.skill||this.tide?.target===b)obstacles.push(b)
+     else if(b.s>=this.pull)candidates.push({b,rank:(this.visible(b)?6:0)+this.rewardRand()*3})
    }
+   // Spread new marks along the track rather than stacking them together.
+   for(let i=0;i<count&&candidates.length;i++){
+     let best=0,high=-Infinity
+     for(let k=0;k<candidates.length;k++){
+       const {b,rank}=candidates[k]
+       let space=6
+       for(const p of obstacles)space=Math.min(space,Math.abs(p.s-b.s)/D)
+       if(rank+space>high){high=rank+space;best=k}
+     }
+     const {b}=candidates.splice(best,1)[0]
+     b.skill=['bomb','ice','rainbow'][this.earned%3]
+     this.earned++
+     obstacles.push(b);awarded.push(b)
+   }
+   return awarded
  }
  // Resolve a whole chain of embedded powers before splicing. Set iteration
  // visits newly added balls once, even if two blast areas overlap.
@@ -343,8 +352,9 @@ class Game {
      for(const b of this.chain)b.s+=shift
    }
    const recoil=this.rewind(Math.min(3,this.streak-1)+(critical?1:0))
+   const awarded=this.awardSkills()
    this.hitStop=critical?.088:depth>1?.075:.038
-   this.emit('pop',{points,gain,depth,triggered,recoil,critical,combo:this.streak})
+   this.emit('pop',{points,awarded,gain,depth,triggered,recoil,critical,combo:this.streak})
    if(!this.chain.length){
      this.wait=.9;this.shot=null;this.emit('clear')
    }else this.refresh()
@@ -399,7 +409,7 @@ class Game {
    this.elapsed+=dt
    this.frozen=Math.max(0,this.frozen-dt)
    this.fireDelay=Math.max(0,this.fireDelay-dt)
-   if(this.elapsed-this.lastScore>4)this.streak=0
+   if(this.elapsed-this.lastScore>=4)this.streak=0
    // Penalties move even frozen or separated groups equally, preserving gaps.
    if(this.surge>0){
      const advance=Math.min(this.surge,this.surgeSpeed*dt)

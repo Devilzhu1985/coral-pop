@@ -10,22 +10,22 @@ function simpleTests(){
  const aim=choose(g)
  if(aim.swap)g.swap()
  g.shoot(aim.angle);step(g,.44)
- assert.equal(g.score,700);assert.equal(g.skills,1)
+ assert.equal(g.score,300);assert.equal(g.skills,0);assert.equal(g.earned,0)
  const learn=new Game(1)
  learn.status='play';step(learn,10);assert(!learn.tide);assert.equal(learn.failed,0)
  for(let n=1;n<=TOTAL;n++){
    const maps=['calm','normal','storm'].map(m=>new Game(n,()=>{},false,1,m,n+400))
    for(const item of maps){
      const {spec}=item
-     assert.equal(item.chain.filter(b=>b.skill).length,spec.skillCount)
+     assert.equal(item.chain.filter(b=>b.skill).length,0)
      if(n>1){
        const old=config(n-1,item.mode)
-       assert(spec.pace>=old.pace&&spec.critRate>=old.critRate&&spec.skillCount>=old.skillCount)
+       assert(spec.pace>=old.pace&&spec.critRate>=old.critRate&&spec.rewardCap>=old.rewardCap)
      }
    }
    for(let j=1;j<maps.length;j++){
      const now=maps[j].spec,prev=maps[j-1].spec
-     assert(now.skillCount>=prev.skillCount&&now.critRate>prev.critRate)
+     assert(now.rewardCap>=prev.rewardCap&&now.critRate>prev.critRate)
    }
  }
  // On a critical hit, double the full gain and add a cell of knockback.
@@ -38,6 +38,7 @@ function simpleTests(){
  bonus.pop(bonus.chain.slice(0,3),1)
  assert.equal(bonus.crits,1);assert.equal(bonus.score,951);assert.equal(bonus.pull,2*D)
  bonus.luck=()=>0
+ for(const b of bonus.chain)delete b.skill // isolate scoring from earned blasts
  bonus.pop(bonus.chain.slice(0,3),1)
  assert.equal(bonus.crits,2);assert.equal(bonus.pull,5*D)
  assert.equal(bonus.score,1755)
@@ -65,9 +66,10 @@ function simpleTests(){
  step(cold,3);assert(cold.head.s>coldHead)
  // Every separated group, including the invisible tail, rolls back equally.
  const r=new Game()
- r.status='play';r.frozen=6
+ r.status='play';r.frozen=6;r.luck=()=>.95
  r.chain=Array.from({length:24},(_,i)=>({c:i%3,s:(i-4)*D+(i>14?D:0),id:i}))
  for(let k=0;k<5;k++){
+   for(const b of r.chain)delete b.skill // isolate movement from earned blasts
    const before=r.chain.slice(3).map(b=>b.s)
    r.pop(r.chain.slice(0,3),1)
    const back=Math.min(k,3)*D
@@ -90,8 +92,51 @@ function simpleTests(){
  const calm=new Game(1,()=>{},false,1,'calm')
  calm.status='play';step(calm,6);assert(!calm.tide)
  assert.equal(calm.failed,0)
- const skillTypes=new Set(new Game(24).chain.map(b=>b.skill))
- assert(skillTypes.has('ice')&&skillTypes.has('rainbow'))
+ // Test the payout ladder with no skills at spawn or on a single match.
+ const rewards=[]
+ const gift=new Game(24,(name,v)=>{if(name==='pop')rewards.push(v.awarded)})
+ gift.status='play'
+ gift.luck=()=>.99
+ for(const b of gift.chain)b.s+=gift.path.len-5-gift.head.s
+ const marker=gift.chain.find(b=>b.s>D*5)
+ gift.tide={target:marker,left:6,duration:6}
+ const colors=new Map(gift.chain.map(b=>[b,b.c]))
+ for(let chain=1;chain<=10;chain++){
+   const group=gift.chain.filter(b=>!b.skill&&b!==marker&&b.s>=0).slice(0,3)
+   assert.equal(group.length,3)
+   gift.pop(group,1)
+   assert.equal(gift.streak,chain)
+   assert.equal(rewards.at(-1).length,[0,1,0,2,0,3,0,4,0,4][chain-1])
+   assert(rewards.at(-1).every(b=>gift.chain.includes(b)&&b.skill&&b.s>=0&&b!==marker&&colors.get(b)===b.c))
+   assert.equal(gift.skills,0,'awards must not trigger during the awarding blast')
+   gift.pull=0
+ }
+ assert.equal(gift.earned,14)
+ assert.equal(new Set(rewards.flat()).size,14)
+ assert.deepEqual(new Set(rewards.flat().map(b=>b.skill)),new Set(['bomb','ice','rainbow']))
+ const before=gift.earned
+ gift.elapsed+=4.1
+ gift.pop(gift.chain.filter(b=>!b.skill&&b!==marker).slice(0,3),1)
+ assert.equal(gift.earned,before);assert.equal(gift.streak,1)
+ assert(gift.chain.includes(rewards[1][0]))
+ gift.pop([rewards[1][0]],1)
+ assert(gift.skills>=1)
+ assert.equal(gift.earned,gift.skills+gift.chain.filter(b=>b.skill).length)
+ gift.pop(gift.chain,1);step(gift,1.3)
+ assert.equal(gift.wave,2);assert.equal(gift.streak,0)
+ assert(!gift.chain.some(b=>b.skill))
+ // An automatic rebound counts. Clearing the wave has no eligible targets.
+ const auto=new Game()
+ auto.chain=[2,2,1,1,0,0,0,1,2,0,1].map((c,i)=>({id:i,c,s:280+i*D}))
+ auto.luck=()=>.9
+ auto.status='play';auto.check(5,1);step(auto,.55)
+ assert.equal(auto.best,2);assert.equal(auto.earned,1)
+ const scarce=new Game()
+ scarce.streak=5;scarce.lastScore=0
+ scarce.chain=[0,0,0,2].map((c,i)=>({id:i,c,s:300+i*D}))
+ scarce.check(1,1);assert.equal(scarce.earned,1)
+ assert.equal(scarce.chain.length,1);assert.equal(scarce.chain[0].c,2)
+ assert.equal(scarce.skills,0)
  // Waterline splashes must end at the visible rim, without blocking the next shot.
  for(const angle of [Math.PI,2.6,-2.95]){
    const events=[]

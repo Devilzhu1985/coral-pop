@@ -292,7 +292,7 @@ const Art=(()=>{
    constructor(el,g){
      this.c=el.getContext('2d')
      this.board=makeTrack(g.path);this.game=g
-     this.flares=[];this.sparks=[];this.words=[];this.rings=[];this.shake=0;this.punch=0;this.time=0
+     this.awards=[];this.flares=[];this.sparks=[];this.words=[];this.rings=[];this.shake=0;this.punch=0;this.time=0
      this.aiming=false;this.reduce=false;this.beat=0;this.swirl=0;this.splashes=[];this.landing=null;this.kick=0;this.kickAngle=g.angle
    }
    launch(s){this.kick=1;this.kickAngle=s.angle}
@@ -330,9 +330,44 @@ const Art=(()=>{
      }
      this.flares=this.flares.filter(f=>f.time<.56)
    }
-   burst({points,gain,depth,triggered,combo,recoil,critical}){
+   drawAwards(c,dt){
+     if(!this.awards.length)return
+     this.awards=this.awards.filter(f=>{
+       if(this.reduce||!this.game.chain.includes(f.ball)||f.ball.s<0)return false
+       f.age+=dt
+       if(f.age>=.82)return false
+       const p=this.game.path.pos(f.ball.s),u=Math.min(1,f.age/.32)
+       c.save()
+       if(u<1){
+         // A short curved trail follows the winning pearl as the chain rolls back.
+         const mx=(f.from.x+p.x)*.5,my=(f.from.y+p.y)*.5-56*f.bend
+         for(let i=7;i>=0;i--){
+           const t=u-i*.028
+           if(t<0)continue
+           const k=1-t,x=k*k*f.from.x+2*t*k*mx+t*t*p.x,y=k*k*f.from.y+2*t*k*my+t*t*p.y
+           c.globalAlpha=1-i/8
+           if(i)circle(c,x,y,4-i*.4,'#ffe064')
+           else{star(c,x,y,9,4,.34);c.fillStyle='#fff6bb';c.fill()}
+         }
+       }
+       const a=clamp((f.age-.28)/.54,0,1)
+       c.translate(p.x,p.y)
+       c.globalAlpha=(1-a)*.94
+       circle(c,0,0,18+11*a,null,'#ffed8b',2.8-2*a)
+       c.rotate(f.bend*a*1.2)
+       for(let j=0;j<5;j++){
+         c.rotate(TAU/5)
+         star(c,20+17*a,0,3+Math.sin(a*Math.PI)*4,4,.32)
+         c.fillStyle=j%2?'#fff9c7':'#ffcb25';c.fill()
+       }
+       c.restore()
+       return true
+     })
+   }
+   burst({points,awarded=[],gain,depth,triggered,combo,recoil,critical}){
      const n=points.length
      const mid=points[n>>1]
+     if(!this.reduce)awarded.forEach((ball,i)=>this.awards.push({ball,from:mid,bend:i%2?1:-1,age:0}))
      const strong=critical||depth>1||triggered||combo>3
      this.shake=this.reduce?0:strong?6:2.3;this.punch=.23
      for(let {x,y,c} of points){
@@ -393,6 +428,7 @@ const Art=(()=>{
        if(heat&&b===g.head)circle(c,p.x,p.y,17.5+pulse*3,null,heat>.52?'#ff643c':'#ffcb36',2.4)
        if(g.frozen>0)circle(c,p.x,p.y,15,'#8cffff35','#b1ffff',1.6)
      }
+     this.drawAwards(c,dt)
      if(g.tide)tideMark(c,g,t,this.reduce)
      if(g.surge>0&&g.head){
        const tip=path.pos(g.head.s)
