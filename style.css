@@ -323,3 +323,5 @@ header{width:94%}
  .prize .actions .secondary{font-size:14px}
  .text{padding-left:5px;padding-right:5px}
 }
+#readings.finishing:not(.tide) .wave,#tip.finishing:not(.critical){color:#fff08d;text-shadow:0 2px 0 #87460d,0 0 5px #632f00;-webkit-text-stroke:2.5px #674212}
+#readings.finishing:not(.tide) #leftCount{color:#fffbd1}

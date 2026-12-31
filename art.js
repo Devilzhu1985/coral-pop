@@ -1,6 +1,6 @@
 'use strict'
 const Art=(()=>{
- const {W,H,D,TAU,clamp}=Coral
+ const {W,H,D,TAU,clamp,FINISH_COUNT}=Coral
  const pic=name=>{const i=new Image;i.src='./assets/'+name+'.webp';return i}
  const hero=pic('diver-q')
  const palettes=[
@@ -438,8 +438,28 @@ const Art=(()=>{
      let aura=stops(c.createRadialGradient(0,0,20,0,0,93),'#51fff790','#00edff4a','#05cfff00')
      circle(c,0,0,93,aura)
      circle(c,0,0,56,'#0524438c','#65f6ff85',1.5)
-     c.save();c.rotate(t*.34);c.setLineDash([1,9]);c.lineCap='round'
-     circle(c,0,0,59,null,'#aafffcbc',1.8);c.restore()
+     c.save();c.lineCap='round'
+     if(g.finishing){
+       // Gold segments count down the last targets without pointing to a shot.
+       const step=TAU/FINISH_COUNT
+       const glow=this.reduce?1:.5+.5*Math.sin(t*7)
+       circle(c,0,0,59,null,'#582706ab',6)
+       for(let j=0;j<FINISH_COUNT;j++){
+         const a=j*step-Math.PI/2
+         c.beginPath();c.arc(0,0,59,a+.066,a+step-.066)
+         c.strokeStyle=j<g.chain.length?'#ffcc36':'#3985a6'
+         c.lineWidth=j<g.chain.length?3+glow:2;c.stroke()
+         if(j<g.chain.length){
+           const mid=a+step*.5
+           star(c,59*Math.cos(mid),59*Math.sin(mid),4+glow,4,.37)
+           c.fillStyle='#fffac3';c.fill()
+         }
+       }
+     }else{
+       c.rotate(t*.34);c.setLineDash([1,9])
+       circle(c,0,0,59,null,'#aafffcbc',1.8)
+     }
+     c.restore()
      const u=clamp(1-this.kick,0,1), recoil=this.reduce?0:Math.sin(u*Math.PI*1.65)*this.kick*this.kick*15
      c.save();c.translate(-Math.cos(this.kickAngle)*recoil,sway-Math.sin(this.kickAngle)*recoil)
      const bounce=Math.sin(this.punch/.23*Math.PI)*.11

@@ -2,7 +2,80 @@
 const assert=require('node:assert/strict')
 const {Game,config,TOTAL,D}=require('./engine.js')
 const step=(g,secs)=>{for(let i=0;i<Math.round(120*secs);i++)g.step(1/120)}
+function pacingTests(){
+ const beads=(colors,origin)=>colors.map((c,i)=>({c,s:origin+D*i,id:i+1}))
+ for(const mode of ['calm','normal','storm']){
+   // Clear every visible ball while a single pearl is waiting under ice.
+   const last=new Game(1,()=>{},false,1,mode)
+   last.status='play';last.luck=()=>.99
+   last.chain=beads([1,2,2,2],-D)
+   last.chain[1].skill='ice'
+   last.check(2,1)
+   assert(last.finishing&&last.frozen>0&&last.head.s>=0)
+   assert.equal(last.ammo,1)
+   assert(last.shoot(choose(last).angle))
+   step(last,.45)
+   assert.equal(last.chain.length,0,'one accurate shot ends the wave')
+   assert.equal(last.skills,1);assert.equal(last.fired,1)
+   step(last,1);assert.equal(last.status,'won')
+
+   // After a wipe, restock from the existing queue even in calm mode.
+   const refill=new Game(36,()=>{},false,1,mode)
+   refill.status='play';refill.luck=()=>.99
+   refill.chain=beads(Array.from({length:20},(_,i)=>i%3).concat(4,4,4),-20*D)
+   refill.check(21,1)
+   assert(!refill.finishing)
+   const queue=refill.chain.slice()
+   step(refill,1.2)
+   assert(refill.chain.filter(b=>b.s>=0).length>=12)
+   assert.deepEqual(refill.chain,queue)
+   assert(refill.head.s<refill.path.len*.45)
+
+   // A frozen front group cannot get shoved closer to the exit by refill.
+   const split=new Game(32,()=>{},false,1,mode)
+   split.status='play';split.frozen=4
+   const front=split.path.len-2*D
+   split.chain=beads(Array.from({length:15},(_,i)=>i%3),-15*D)
+   split.chain.push({c:4,s:front,id:16})
+   split.tide={target:split.head,left:3,duration:4}
+   step(split,1.5)
+   assert.equal(split.head.s,front);assert.equal(split.tide.left,3)
+   assert(split.chain.filter(b=>b.s>=0).length>=12)
+   assert(split.chain.at(-2).s<12*D)
+ }
+ const events=[]
+ const f=new Game(10,name=>events.push(name))
+ f.status='play';f.luck=()=>.99
+ f.chain=beads([0,1,1,0,2,0,2,2,2],8*D)
+ f.check(8,1)
+ assert(f.finishing)
+ const contact=(i,c)=>{
+   const p=f.path.pos(f.chain[i].s)
+   f.impact({idx:i,x:p.x,y:p.y},{c})
+ }
+ contact(1,1)
+ assert.deepEqual(f.chain.map(b=>b.c),[0,0,2,0])
+ assert.equal(f.streak,2);assert.equal(f.earned,1)
+ contact(0,2);assert.equal(f.chain.length,5);assert.equal(f.streak,0)
+ assert(f.finishing)
+ f.angle=.42;f.pop(f.chain,1)
+ assert(!f.shoot());step(f,.35)
+ assert.equal(f.wave,2);assert.equal(f.angle,.42)
+ assert(!f.finishing);assert.equal(f.streak,0)
+ assert.deepEqual(events.filter(n=>n==='finishRun'),['finishRun'])
+ assert(f.shoot())
+
+ const regular=new Game(1)
+ regular.chain=beads([1,0,0,1,2,2,1,0,0,0],D)
+ regular.check(8,1)
+ assert.equal(regular.chain.length,7)
+ assert(!regular.finishing)
+ const p=regular.path.pos(regular.head.s)
+ regular.impact({idx:6,...p},{c:1})
+ assert.equal(regular.chain.length,8,'a pair still needs a third before finish mode')
+}
 function simpleTests(){
+ pacingTests()
  const g=new Game()
  step(g,200);assert.equal(g.status,'ready')
  const a=g.ammo,b=g.next
