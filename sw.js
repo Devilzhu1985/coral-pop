@@ -1,4 +1,4 @@
-const cacheName='coralpop-1.3.1'
+const cacheName='coralpop-1.3.2'
 const files=['./','./index.html','./engine.js','./art.js','./app.js','./style.css','./manifest.webmanifest',
   './docs/play.png','./assets/icon-180.png','./assets/reef.webp','./assets/diver-2d01d832.webp','./assets/icon-192.png','./assets/icon-512.png','./assets/lagoon.mp3','./assets/sfx.wav','./assets/treasure.webp','./assets/victory.mp3']
 self.addEventListener('install',e=>e.waitUntil((async()=>{

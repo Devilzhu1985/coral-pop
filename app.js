@@ -3,9 +3,13 @@ const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
 const gameVersion='1.3.0'
-const webVersion='1.3.1'
+const webVersion='1.3.2'
 const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)
 const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches
+const mobileDevice=nativeApp||appleTouch||/Android|Mobile/i.test(navigator.userAgent)
+const wideScreen=matchMedia('(min-width:840px) and (min-height:561px) and (min-aspect-ratio:11/10)')
+let desktop=!mobileDevice&&(matchMedia('(pointer:fine)').matches||!navigator.maxTouchPoints)
+document.documentElement.classList.toggle('desktop',desktop)
 const webTools=$('#webTools')
 const webURL=$('link[rel="canonical"]').href
 const repo='https://github.com/Devilzhu1985/coral-pop'
@@ -271,6 +275,7 @@ function renderUI(dt){
  const missed=g.missRun>0&&g.elapsed-g.missAt<1.45
  if(g.wait>0)msg=g.wave===s.waves?'全部清空！':'清空！'
  else if(missed)msg=(g.missRun===1?'空射':'连续空射 ×'+g.missRun)+'　·　珠链前进 '+Math.min(3,g.missRun)+' 格'
+ else if(g.status==='ready'&&desktop)msg=wideScreen.matches?'瞄准同色弹珠，凑齐 3 颗就能消除':'移动鼠标瞄准 · 左键发射 · 右键或空格换珠'
  else if(g.status==='ready')msg=stage.aiming?'稳住方向，右手点发射':'左手摇杆瞄准 · 右手点发射 · 点头像换珠'
  else if(g.rush>0)msg='激流来袭！珠链前进 '+s.push+' 格'
  else if(g.tide)msg=g.frozen?'冰封 '+g.frozen.toFixed(1)+' 秒 · 先消光环珠！':'消掉光环珠退 2 格 · 超时前进 '+s.push+' 格'
@@ -281,7 +286,7 @@ function renderUI(dt){
  else if(g.current)msg='洋流加速！'
  else if(!g.earned&&g.chain.length>=4)msg='4 秒内连续消除两次，赢得技能珠'
  else if(g.fired<g.goal&&!s.calm)msg='省弹挑战 · 还可发射 '+(g.goal-g.fired)+' 次得星'
- else msg='点头像交换当前珠和备用珠'
+ else msg=desktop?'右键或空格交换当前珠和备用珠':'点头像交换当前珠和备用珠'
  if(msg!==displayTip){
    displayTip=msg
    $('#tip').innerHTML=msg;$('#tip').classList.toggle('alert',g.pressure>0||g.streak>1)
@@ -325,7 +330,8 @@ function settingsPage(){
 }
 function help(){
  show('help',title('潜水指南')+'<div class="guide">'+
- '<p><b>左右配合</b>　左手拖动摇杆瞄准，右手点「发射」，每次一颗。松开摇杆保留方向。点头像交换当前球和备用球。</p><p><b>暴击</b>　每次消除都可能触发，得分翻倍，珠链额外退 1 格。关卡越靠后、所选难度越高，暴击率和连击奖励上限越高。</p>'+
+ (desktop?'<p><b>电脑操作</b>　移动鼠标瞄准，左键发射，右键或空格换珠。也可用方向键左右微调、回车发射，按 Esc 暂停。</p>':'<p><b>左右配合</b>　左手拖动摇杆瞄准，右手点「发射」，每次一颗。松开摇杆保留方向。点头像交换当前球和备用球。</p>')+
+ '<p><b>暴击</b>　每次消除都可能触发，得分翻倍，珠链额外退 1 格。关卡越靠后、所选难度越高，暴击率和连击奖励上限越高。</p>'+
  '<p><b>连击退潮</b>　相邻 3 颗同色珠会消除。4 秒内继续消除，2 连击全链退 1 格，3 连击退 2 格，4 连击起每次退 3 格。缺口回弹造成的消除也算。入口处会留几颗珠子供瞄准。</p>'+
  '<p><b>连击赢技能珠</b>　每波开局全是普通珠。2 连送 1 颗、4 连送 2 颗、6 连送 3 颗，此后每增加 2 连多送 1 颗，单次最多送 '+game.spec.rewardCap+' 颗。奖励只会把场上可用的普通珠变成技能珠，断连后仍保留。</p>'+
  '<p><b>击碎才触发</b>　看外圈颜色来配对。炸弹会炸掉两边 3 格内的珠子，雪花暂停推进和光环倒计时 4 秒，彩虹清掉轨道上与它同色的珠子。技能珠被连带击碎也能触发。</p>'+
@@ -565,11 +571,45 @@ function releaseFire(e){
  if(e.pointerId!==trigger)return
  trigger=null;fire.classList.remove('down')
 }
-board.addEventListener('pointerdown',e=>{
- if(!accept(e)||avatarTap)return
+function boardPoint(e){
  const r=board.getBoundingClientRect()
- const x=(e.clientX-r.left)*W/r.width-game.center.x
- const y=(e.clientY-r.top)*H/r.height-game.center.y
+ return {x:(e.clientX-r.left)*W/r.width-game.center.x,y:(e.clientY-r.top)*H/r.height-game.center.y}
+}
+function setDesktop(on){
+ if(desktop!==on){
+   desktop=on
+   document.documentElement.classList.toggle('desktop',on)
+   resetStick();fitCanvas()
+ }
+ board.setAttribute('aria-label',on?'弹珠轨道，移动鼠标瞄准，左键发射，右键或空格换珠':'弹珠轨道，左手摇杆瞄准，右手按键发射，点头像换珠')
+}
+setDesktop(desktop)
+// Mouse aiming follows the pointer, including shots past the edge of the track.
+// Never steer a shot from a phone tap or a click on the toolbar.
+function mouseAim(e){
+ if(e.pointerType!=='mouse'||modal||pressed||!game.active||game.wait)return
+ if(e.target.closest('button,a,nav,header,#readings,#pcGuide,#overlay'))return
+ if(!desktop&&!mobileDevice)setDesktop(true)
+ const {x,y}=boardPoint(e)
+ const swap=Math.hypot(x,y)<43
+ board.classList.toggle('swapTarget',swap)
+ if(!swap)game.angle=Math.atan2(y,x)
+ if(e.type!=='pointerdown'||(e.button!==0&&e.button!==2))return
+ e.preventDefault();unlock()
+ if(e.button===2||swap)game.swap()
+ else game.shoot()
+}
+document.addEventListener('pointermove',mouseAim)
+document.addEventListener('pointerdown',mouseAim)
+document.addEventListener('pointerdown',e=>{
+ if(desktop&&e.pointerType==='touch'&&!modal)setDesktop(false)
+},true)
+document.addEventListener('contextmenu',e=>{
+ if(desktop&&!modal&&!e.target.closest('a,nav'))e.preventDefault()
+})
+board.addEventListener('pointerdown',e=>{
+ if(e.pointerType==='mouse'||!accept(e)||avatarTap)return
+ const {x,y}=boardPoint(e)
  if(Math.hypot(x,y)>=52&&Math.hypot(x,y-(Math.sin(game.angle)>.69?-57:57))>=21)return
  e.preventDefault();unlock()
  avatarTap={id:e.pointerId,x:e.clientX,y:e.clientY}
@@ -599,7 +639,7 @@ function back(){
 }
 window.coralBack=back
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape')back()
+ if(e.key==='Escape'){if(!e.repeat)back();return}
  if(modal||e.target.closest('button,a')||e.repeat&&!e.key.startsWith('Arrow'))return
  if(!unlocked)unlock()
  if(e.code==='Space'){e.preventDefault();game.swap()}

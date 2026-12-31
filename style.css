@@ -198,9 +198,9 @@ body #tip.critical{max-width:100%;padding:0 .8em}
 .reduce *{animation:none!important;transition:none!important}
 
 /* Browser actions stay outside the playfield and take no space in installed apps. */
-#webTools{position:fixed;top:var(--safe-t);left:var(--safe-l);right:var(--safe-r);margin:auto;width:min(92%,var(--w) - 20px,560px);height:var(--tools);display:flex;align-items:center;justify-content:space-between;z-index:2}
+#webTools{pointer-events:none;position:fixed;top:var(--safe-t);left:var(--safe-l);right:var(--safe-r);margin:auto;width:min(92%,var(--w) - 20px,560px);height:var(--tools);display:flex;align-items:center;justify-content:space-between;z-index:2}
 #webTools[hidden],#webTools [hidden]{display:none}
-#webTools>*{position:relative;gap:6px;padding:0 13px;min-height:35px;white-space:nowrap;font-weight:900;font-size:14px;letter-spacing:.02em;border:1.5px solid #84ecff;border-radius:24px;background:linear-gradient(#095d89,#033556);box-shadow:0 3px 0 #003553,0 4px 8px #0027445c,inset 0 2px #fff3;text-shadow:0 1px #03315a}
+#webTools>*{pointer-events:auto;position:relative;gap:6px;padding:0 13px;min-height:35px;white-space:nowrap;font-weight:900;font-size:14px;letter-spacing:.02em;border:1.5px solid #84ecff;border-radius:24px;background:linear-gradient(#095d89,#033556);box-shadow:0 3px 0 #003553,0 4px 8px #0027445c,inset 0 2px #fff3;text-shadow:0 1px #03315a}
 #webTools>*:before{content:"";position:absolute;inset:-6px -3px}
 #webTools .getGame{color:#573308;background:linear-gradient(#fff49a,#ffda47 50%,#ffc12c 51%,#ffad15);border-color:#fff6c1;box-shadow:0 2px #bc600f,0 4px 0 #003553,0 5px 9px #00314977,inset 0 2px #fffffb94;text-shadow:0 1px #fff59e}
 #webTools svg{width:18px;height:18px}
@@ -237,4 +237,34 @@ body #tip.critical{max-width:100%;padding:0 .8em}
  .instruments{position:absolute;bottom:3%;right:4%;width:145em;gap:2em}
  .dial{position:absolute;right:calc(var(--w) * .92 - 112em);bottom:0;transform-origin:bottom center;transform:scale(.75)}
  .instruments .wave,.instruments .range{font-size:16em}
+}
+
+#pcGuide{display:none}
+.desktop #board,.desktop body{cursor:crosshair}
+.desktop #board.swapTarget{cursor:pointer}
+.desktop header,.desktop nav,.desktop #readings,.desktop #overlay{cursor:default}
+@media(min-height:561px){
+ :root.desktop{--u:min(calc(var(--w) / 420),calc(var(--play) / 756),1.56px)}
+ .desktop #stick,.desktop #fire{display:none}
+ .desktop #readings{display:flex;height:90em;flex:0 0 90em;font-size:inherit}
+ .desktop .instruments{flex-direction:row;justify-content:space-evenly;width:100%}
+ .desktop .instruments .range,.desktop .instruments .wave{font-size:17em;min-width:7em}
+}
+@media(min-width:840px) and (min-height:561px) and (min-aspect-ratio:11/10){
+ :root.desktop{--tools:0px;--u:min(calc(var(--w) / 908),calc(var(--h) / 684),1.84px)}
+ .desktop #webTools{width:min(94%,1500px);height:84px}
+ .desktop #webTools>*{font-size:16px;padding:0 18px;min-height:42px}
+ .desktop #app{height:680em;width:420em}
+ .desktop header{flex:0 0 88em}
+ .desktop #tip{font-size:max(14px,15.5em);height:38px}
+ .desktop #readings,.desktop #pcGuide{display:flex;flex-direction:column;justify-content:center;position:absolute;top:50%;transform:translateY(-50%);width:202em;height:auto;max-height:none;min-height:232em;padding:19em;border-radius:30em;background:linear-gradient(150deg,#03557edb,#032449db);box-shadow:inset 0 2px #61d2ea85,0 6px 0 #002e4fd1,0 16px 34px #001b3540;border:2em solid #49c8ea;cursor:default}
+ .desktop #pcGuide{right:calc(100% + 28em);gap:10em}
+ .desktop #pcGuide h2{font-size:25em;letter-spacing:.075em;text-align:center;margin:0 0 .28em;color:#ffeb92;text-shadow:0 2px #863c0d,0 3px #03345c}
+ .desktop #pcGuide div{display:flex;align-items:center;justify-content:space-between;font-size:16em;white-space:nowrap;color:#eeffff}
+ .desktop #pcGuide span{display:inline-flex;align-items:center;justify-content:center;min-width:6.4em;font-size:.89em;line-height:1.85;background:#023450;color:#adf6ff;border:1px solid #3085a6;border-radius:.55em;box-shadow:0 2px #011e38}
+ .desktop #readings{left:calc(100% + 28em)}
+ .desktop .instruments{flex-direction:column;gap:14em}
+ .desktop .instruments .wave,.desktop .instruments .range{font-size:18em}
+ .desktop .dial{font-size:1.34em}
+ .desktop #water{background:linear-gradient(90deg,#002d4c60,transparent 34%,transparent 66%,#002d4c60),url(assets/reef.webp) center/100% 106% no-repeat}
 }
