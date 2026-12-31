@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#063656">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="珊瑚弹珠">
 <meta name="description" content="穿越 8 片海域。瞄准、换珠、连消，挑战 96 关和无尽潮汐。">
 <title>珊瑚弹珠 · Coral Pop</title>
+<link rel="canonical" href="https://devilzhu1985.github.io/coral-pop/">
 <link rel="icon" href="./assets/icon-192.png">
-<link rel="apple-touch-icon" href="./assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -21,6 +24,20 @@
  <symbol id="star" viewBox="0 0 32 32"><path d="M14 3Q16 -1 18 3L21.2 10 29 11Q33 12 30 15L24.5 20.4 26 28Q26.4 31.5 23 30L16 26 9 30Q5.5 31.3 6 28L7.5 20.4 2 15Q-1 12 3.5 11L10.8 10Z" stroke-linejoin="round"/></symbol>
  <symbol id="hand" viewBox="0 0 32 32"><path d="M8 28C6 23 1 20 2 17Q3 14 6 16L10 20V6Q10 2 14 3Q16 3 16 6V14Q19 10 21 14Q24 12 26 16Q30 15 29 20L27 28Z"/><path stroke="currentColor" stroke-width="2" fill="none" d="M5 10A8 8 0 1 1 21 10"/></symbol>
 </svg>
+<nav id="webTools" aria-label="分享和安装" hidden>
+ <button id="shareGame">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M2 2h9v9H2zM4 4v5h5V4zM13 2h9v9h-9zM15 4v5h5V4zM2 13h9v9H2zM4 15v5h5v-5zM5.5 5.5h2v2h-2zM16.5 5.5h2v2h-2zM5.5 16.5h2v2h-2zM13 13h3v3h-3zM18 13h4v2h-4zM16 16h3v4h-3zM13 19h2v3h-2zM20 17h2v5h-4v-2h2z"/></svg>
+   扫码分享
+ </button>
+ <a class="getGame" id="getAndroid" hidden>
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M3 15v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></svg>
+   下载安卓版
+ </a>
+ <button class="getGame" id="getIOS" hidden>
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V2M8 6l4-4 4 4M7 9H4v12h16V9h-3"/></svg>
+   添加到主屏幕
+ </button>
+</nav>
 <main id="app">
  <header>
    <button class="round" id="pause" aria-label="暂停与设置"><svg><use href="#pauseIcon"/></svg></button>

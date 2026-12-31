@@ -1,6 +1,6 @@
-const cacheName='coralpop-1.3.0'
+const cacheName='coralpop-1.3.1'
 const files=['./','./index.html','./engine.js','./art.js','./app.js','./style.css','./manifest.webmanifest',
-  './assets/reef.webp','./assets/diver-2d01d832.webp','./assets/icon-192.png','./assets/icon-512.png','./assets/lagoon.mp3','./assets/sfx.wav','./assets/treasure.webp','./assets/victory.mp3']
+  './docs/play.png','./assets/icon-180.png','./assets/reef.webp','./assets/diver-2d01d832.webp','./assets/icon-192.png','./assets/icon-512.png','./assets/lagoon.mp3','./assets/sfx.wav','./assets/treasure.webp','./assets/victory.mp3']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const c=await caches.open(cacheName)
   await c.addAll(files.map(url=>new Request(url,{cache:'reload'})))
@@ -19,8 +19,8 @@ self.addEventListener('fetch',event=>{
    if(!res)return fetch(req)
    const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range')||'')
    if(!range)return res
-   const bytes=await res.arrayBuffer(),s=+range[1],end=Math.min(+range[2]||bytes.byteLength-1,bytes.byteLength-1)
-   if(s>end)return new Response(null,{status:416})
+   const bytes=await res.arrayBuffer(),s=+range[1],end=range[2]===''?bytes.byteLength-1:Math.min(+range[2],bytes.byteLength-1)
+   if(s>end)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+bytes.byteLength}})
    return new Response(bytes.slice(s,end+1),{status:206,headers:{'Content-Range':'bytes '+s+'-'+end+'/'+bytes.byteLength,'Content-Length':String(end-s+1),'Content-Type':res.headers.get('Content-Type'),'Accept-Ranges':'bytes'}})
  })())
 })

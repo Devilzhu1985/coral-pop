@@ -3,18 +3,49 @@ const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
 const gameVersion='1.3.0'
+const webVersion='1.3.1'
+const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)
+const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches
+const webTools=$('#webTools')
+const webURL=$('link[rel="canonical"]').href
 const repo='https://github.com/Devilzhu1985/coral-pop'
 const apk=repo+'/releases/latest/download/Coral-Pop.apk'
+if(!nativeApp&&!installed){
+ document.documentElement.classList.add('web')
+ webTools.hidden=false
+ $('#getAndroid').href=apk
+ $(appleTouch?'#getIOS':'#getAndroid').hidden=false
+}
+if(!CSS.supports('height: 100dvh')){
+ const fit=()=>document.documentElement.style.setProperty('--viewport',window.innerHeight+'px')
+ window.addEventListener('resize',fit)
+ fit()
+}
 const key='coralpop-save-1'
 const settings={mode:'normal',level:1,open:1,stars:{},high:{},endless:0,music:true,fx:true,buzz:true,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches}
 try{Object.assign(settings,JSON.parse(localStorage.getItem(key)||'{}'))}catch{}
 function save(){try{localStorage.setItem(key,JSON.stringify(settings))}catch{}}
 const board=$('#board'),panel=$('#panel'),overlay=$('#overlay')
-const scale=Math.min(3,Math.max(1.6,window.devicePixelRatio*board.clientWidth/W))
-board.width=Math.round(W*scale);board.height=Math.round(H*scale)
-const music=new Audio('./assets/lagoon.mp3')
+function fitCanvas(){
+ const scale=Math.min(3,Math.max(1.6,window.devicePixelRatio*board.clientWidth/W))
+ const width=Math.round(W*scale),height=Math.round(H*scale)
+ if(board.width!==width||board.height!==height){
+   board.width=width;board.height=height
+   if(stage)stage.draw(0)
+ }
+}
+const music=new Audio(),track='./assets/lagoon.mp3'
 music.loop=true;music.volume=.2
-let ac,fxBus,fxBuffer,unlocked=false,lastWarning=-10
+// A WebKit media request can bypass the service worker. Read the cached
+// track as a blob so it still plays after the phone loses its connection.
+if(appleTouch&&navigator.serviceWorker?.controller){
+ fetch(track).then(r=>{
+   if(!r.ok)throw Error('Audio unavailable')
+   return r.blob()
+ }).then(blob=>{music.src=URL.createObjectURL(blob);setAudio()})
+   .catch(()=>{music.src=track;setAudio()})
+}else music.src=track
+let ac,fxBus,musicBus,fxBuffer,unlocked=false,lastWarning=-10
 // Decode once, before the first tap, so even a quick first shot has its transient.
 const fxReady=fetch('./assets/sfx.wav').then(r=>r.arrayBuffer()).then(async bytes=>{
  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext
@@ -50,13 +81,19 @@ function unlock(){
      ac=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
      fxBus=ac.createGain();fxBus.gain.value=settings.fx?1:0
      fxBus.connect(ac.destination)
+     // Some iOS versions ignore volume changes on an HTML audio element.
+     if(appleTouch&&music.volume===1){
+       const bus=ac.createGain();bus.gain.value=.2
+       ac.createMediaElementSource(music).connect(bus);bus.connect(ac.destination)
+       musicBus=bus
+     }
    }
    if(ac.state!=='running')ac.resume().catch(()=>{})
  }catch{}
  setAudio()
 }
 function setAudio(){
- if(unlocked&&settings.music&&!document.hidden&&!modal&&game?.active){
+ if(music.src&&unlocked&&settings.music&&!document.hidden&&!modal&&game?.active){
    if(music.paused)music.play().catch(()=>{})
  }else music.pause()
 }
@@ -192,7 +229,10 @@ function pulseDanger(dt){
  const shade=$('#warning')
  if(level||shade.style.opacity!=='0')shade.style.opacity=level.toFixed(2)
  const target=.2-.115*heat
- if(Math.abs(music.volume-target)>.001)music.volume+=(target-music.volume)*Math.min(1,dt*6)
+ if(musicBus){
+   const volume=musicBus.gain
+   volume.value+=(target-volume.value)*Math.min(1,dt*6)
+ }else if(Math.abs(music.volume-target)>.001)music.volume+=(target-music.volume)*Math.min(1,dt*6)
 }
 function put(sel,value){
  const el=$(sel)
@@ -263,12 +303,12 @@ function show(type,html,prize=false){
  panel.classList.toggle('victory',prize)
  modal=type;resetStick();setAudio()
  overlay.hidden=false;panel.innerHTML=html;panel.scrollTop=0
- $('#app').inert=true
+ $('#app').inert=true;webTools.inert=true
 }
 function resume(){
  endCelebration()
  panel.classList.remove('victory')
- modal='';overlay.hidden=true;panel.innerHTML='';$('#app').inert=false
+ modal='';overlay.hidden=true;panel.innerHTML='';$('#app').inert=false;webTools.inert=false
  last=performance.now();acc=0;setAudio()
 }
 function closePanel(){if(game.active)resume();else finish(game.status==='won')}
@@ -281,7 +321,7 @@ function settingsPage(){
    '<div class="toggles">'+options.map(([k,s])=>btn('toggle-'+k,s+'<i></i>','toggle'+(settings[k]?' on':''))).join('')+'</div>'+
    btn('resume','继续游戏','primary')+'<div class="actions">'+btn('restart','重新开始')+btn('map','选择关卡')+'</div>'+
    btn('help','玩法说明','text')+btn('install',nativeApp?'检查更新':'安装到手机','text')+
-   '<small class="build">'+(nativeApp?'安卓版':'网页版')+' v'+gameVersion+'</small>')
+   '<small class="build">'+(nativeApp?'安卓版':'网页版')+' v'+(nativeApp?gameVersion:webVersion)+'</small>')
 }
 function help(){
  show('help',title('潜水指南')+'<div class="guide">'+
@@ -293,13 +333,48 @@ function help(){
  '<p><b>空射</b>　打空会断连击，原球回到备用位。连续空射使珠链多走 1、2、3 格，每次最多 3 格，冰封时也生效。命中或换波后重新算。整关零空射加分 10%。</p>'+
  '<p><b>三星目标</b>　通关得一星，在本关发数内通关再得一星，零空射且光环无超时再得一星。舒缓难度按总分评星。难度间共享解锁进度、最高分和星级。</p></div>'+btn('pause','知道了','primary'))
 }
-function install(){
- let note=nativeApp?'安装包 v'+(window.androidVersion||gameVersion)+' · 游戏资源 v'+gameVersion+'<br>下载后打开安装包，选择更新，保留进度。':'网页进度保存在当前浏览器中，和安卓版分开保存。'
- show('install',title(nativeApp?'版本与更新':'安装到手机')+'<p>'+note+'</p>'+
-   '<a class="primary" href="'+(nativeApp?'coralpop://check':apk)+'">'+(nativeApp?'检查更新':'下载 Android 安装包')+'</a>'+
-   (nativeApp?'<a class="secondary" href="'+repo+'/releases/latest">打开发布页</a>':(installEvent?btn('pwa','安装离线网页版'):'')+'<p>iPhone 请用 Safari 打开，点分享，选择「添加到主屏幕」。Android 也可在浏览器菜单选择「安装应用」。</p><small id="offline">在线打开一次即可缓存游戏</small>')+
-   btn('pause','返回','text'))
- if(!nativeApp&&navigator.serviceWorker)navigator.serviceWorker.ready.then(()=>{if($('#offline'))$('#offline').textContent='离线游戏资源已准备好'})
+function shareGame(){
+ show('share',title('珊瑚弹珠')+'<p>用手机扫码，打开就能玩</p>'+
+   '<img class="webQR" src="./docs/play.png" alt="珊瑚弹珠网页版二维码">'+
+   '<small class="url">'+webURL+'</small>'+
+   (navigator.share?btn('share','分享游戏','primary'):navigator.clipboard?btn('copy','复制链接','primary'):'')+
+   btn('close','返回游戏','text'))
+}
+async function sendLink(share){
+ try{
+   if(share){await navigator.share({title:'珊瑚弹珠',url:webURL});return}
+   await navigator.clipboard.writeText(webURL)
+   if(modal==='share')put('[data-act="copy"]','链接已复制')
+ }catch(e){
+   if(modal==='share'&&e.name!=='AbortError')put('#panel p','长按下方网址即可复制')
+ }
+}
+function install(direct=false){
+ if(nativeApp){
+   show('install',title('版本与更新')+'<p>安装包 v'+(window.androidVersion||gameVersion)+' · 游戏资源 v'+gameVersion+
+     '<br>下载后打开安装包，选择更新，保留进度。</p>'+
+     '<a class="primary" href="coralpop://check">检查更新</a>'+
+     '<a class="secondary" href="'+repo+'/releases/latest">打开发布页</a>'+btn('pause','返回','text'))
+   return
+ }
+ const iosSteps='<ol class="steps"><li>用 <b>Safari</b> 打开游戏，轻点工具栏或页面菜单里的<b>共享</b>。</li>'+
+   '<li>向下滑，选择<b>添加到主屏幕</b>。</li>'+
+   '<li>如果有<b>作为网页 App 打开</b>，请开启它，再点<b>添加</b>。</li></ol>'
+ const android='<a class="'+(appleTouch?'text':'primary')+'" href="'+apk+'">下载安卓版 APK</a>'
+ const webInstall=installEvent?btn('pwa','安装离线网页版'):''
+ const iosGuide=appleTouch&&!installed
+ show('install',title(iosGuide?'添加到主屏幕':'安装到手机')+
+   (iosGuide?iosSteps:'')+
+   (direct?'':android+webInstall+
+     (appleTouch||installed?'':'<p>iPhone 可用 Safari 打开，轻点「共享」，再选「添加到主屏幕」。</p>')+
+     '<p class="savemsg">网页进度保存在当前浏览器，与安卓版分开保存。</p>')+
+   '<small id="offline"></small>'+
+   (direct?btn('close','返回游戏','primary'):btn('pause','返回','text')))
+ const offline=$('#offline')
+ if(navigator.serviceWorker&&location.protocol!=='file:'){
+   offline.textContent='正在准备离线资源…'
+   navigator.serviceWorker.ready.then(()=>{offline.textContent='已缓存，可以离线玩'}).catch(()=>{offline.textContent='请联网打开游戏'})
+ }
 }
 function map(page){
  mapPage=page
@@ -396,6 +471,8 @@ function act(a){
    case 'restart':load(game.infinite?1:game.spec.level,game.infinite);break
    case 'help':help();break
    case 'install':install();break
+   case 'share':sendLink(true);break
+   case 'copy':sendLink(false);break
    case 'pwa':installEvent?.prompt();installEvent=null;settingsPage();break
    case 'map':map(Math.floor((settings.level-1)/12));break
    case 'prev':map(mapPage-1);break
@@ -425,6 +502,8 @@ function gameButton(button,open){
  })
  button.onclick=activate
 }
+$('#shareGame').onclick=shareGame
+$('#getIOS').onclick=()=>install(true)
 gameButton($('#pause'),settingsPage)
 gameButton($('#levels'),()=>map(Math.floor((settings.level-1)/12)))
 const stick=$('#stick'),knob=$('#stick b'),fire=$('#fire')
@@ -507,9 +586,14 @@ for(const ev of ['pointerup','pointercancel','lostpointercapture']){
 }
 $('#app').oncontextmenu=()=>false
 window.addEventListener('blur',resetStick)
+window.addEventListener('resize',()=>{resetStick();fitCanvas()})
+// On touch screens, Safari may wait for the end of the first tap to unlock audio.
+if(appleTouch)document.addEventListener('touchend',()=>{
+ if(unlocked&&(!ac||ac.state!=='running'||music.paused))unlock()
+},{passive:true})
 function back(){
  if(!modal&&game.active)settingsPage()
- else if(['help','install'].includes(modal))settingsPage()
+ else if(modal==='help'||(modal==='install'&&$('[data-act="pause"]')))settingsPage()
  else if(modal!=='result')closePanel()
  else map(Math.floor((settings.level-1)/12))
 }
@@ -523,17 +607,24 @@ document.addEventListener('keydown',e=>{
  else if(e.key==='ArrowLeft'||e.key==='ArrowRight')game.angle+=e.key==='ArrowLeft'?-.08:.08
 })
 function background(){
- endCelebration()
+ resetStick();endCelebration()
  if(game.status==='play'&&!modal)settingsPage()
  music.pause()
 }
 window.coralPause=background
 document.addEventListener('visibilitychange',()=>{if(document.hidden)background();else setAudio()})
 window.addEventListener('pagehide',background)
+window.addEventListener('pageshow',()=>{fitCanvas();setAudio()})
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e})
 if(!nativeApp&&'serviceWorker' in navigator&&location.protocol!=='file:'){
- navigator.serviceWorker.register('./sw.js').catch(()=>{})
+ const sw=navigator.serviceWorker
+ const updating=!!sw.controller
+ sw.addEventListener('controllerchange',()=>{
+   if(updating&&game?.status==='ready'&&!modal&&!pressed)location.reload()
+ },{once:true})
+ sw.register('./sw.js',{updateViaCache:'none'}).catch(()=>{})
 }
 document.body.classList.toggle('reduce',!settings.motion)
+fitCanvas()
 load(settings.level)
 requestAnimationFrame(loop)
