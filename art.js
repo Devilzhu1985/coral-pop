@@ -330,10 +330,10 @@ const Art=(()=>{
      }
      this.flares=this.flares.filter(f=>f.time<.56)
    }
-   burst({points,gain,depth,triggered,combo,recoil}){
+   burst({points,gain,depth,triggered,combo,recoil,critical}){
      const n=points.length
      const mid=points[n>>1]
-     const strong=depth>1||triggered||combo>3
+     const strong=critical||depth>1||triggered||combo>3
      this.shake=this.reduce?0:strong?6:2.3;this.punch=.23
      for(let {x,y,c} of points){
        this.rings.push({x,y,c,d:0})
@@ -343,8 +343,14 @@ const Art=(()=>{
          this.sparks.push({x,y,c,dx:s*Math.cos(a),dy:s*Math.sin(a),life:.34+.43*Math.random(),size:Math.random()*4+2,shape:j%4})
        }
      }
-     this.words.push({str:'+'+gain,sub:recoil>=.99?combo+' 连击  «  退 '+Math.floor(recoil+.01)+' 格':combo>1?combo+' 连击':'',
-       x:clamp(mid.x,86,W-86),y:clamp(mid.y,74,H-30),time:0,strong})
+     if(critical&&!this.reduce)for(let j=0;j<18;j++){
+       const a=j*TAU/18,s=j%2?250:165
+       this.sparks.push({x:mid.x,y:mid.y,c:2,dx:s*Math.cos(a),dy:s*Math.sin(a),life:.52,size:j%2?5:7,shape:j%2?0:2})
+     }
+     const chain=combo>1?combo+' 连击':''
+     const back=recoil>=.99?'退 '+Math.floor(recoil+.01)+' 格':''
+     this.words.push({str:'+'+gain,critical,sub:[chain,back].filter(Boolean).join('  «  '),
+       x:clamp(mid.x,88,W-88),y:clamp(mid.y,critical?102:74,H-30),time:0,strong})
    }
    draw(dt){
      const c=this.c,g=this.game,{center:o,path}=g, {x,y}=o
@@ -407,7 +413,7 @@ const Art=(()=>{
      c.restore()
      c.save();c.rotate(a);c.translate(-recoil*.74,0)
      // Only a short sight on the muzzle. No prediction, snap or aim assist.
-     if(this.aiming){
+     if(g.active&&!g.wait){
        c.beginPath();c.moveTo(84,-9);c.lineTo(98,0);c.lineTo(84,9);c.lineTo(87,0);c.closePath()
        c.fillStyle='#ffdc51';c.fill();c.strokeStyle='#fff9dd';c.lineWidth=1.6;c.stroke()
      }
@@ -487,7 +493,12 @@ const Art=(()=>{
        v.time+=dt
        c.globalAlpha=clamp(3-3*v.time,0,1)
        const py=v.y-v.time*44
-       label(c,v.str,v.x,py,(v.strong?29:24)*(1+.24*Math.sin(Math.min(1,v.time*4)*Math.PI)))
+       const scale=this.reduce?1:1+.24*Math.sin(Math.min(1,v.time*4)*Math.PI)
+       if(v.critical){
+         c.save();c.translate(v.x,py-32);c.rotate(-.10)
+         label(c,'暴击 ×2',0,0,23*scale,'#ffcc32');c.restore()
+       }
+       label(c,v.str,v.x,py,(v.critical?32:v.strong?29:24)*scale,v.critical?'#fff8cb':'#fff6ae')
        if(v.sub)label(c,v.sub,v.x,py+26,17,'#fff')
      }
      this.words=this.words.filter(v=>v.time<1)

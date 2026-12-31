@@ -11,6 +11,36 @@ function simpleTests(){
  if(aim.swap)g.swap()
  g.shoot(aim.angle);step(g,.44)
  assert.equal(g.score,700);assert.equal(g.skills,1)
+ const learn=new Game(1)
+ learn.status='play';step(learn,10);assert(!learn.tide);assert.equal(learn.failed,0)
+ for(let n=1;n<=TOTAL;n++){
+   const maps=['calm','normal','storm'].map(m=>new Game(n,()=>{},false,1,m,n+400))
+   for(const item of maps){
+     const {spec}=item
+     assert.equal(item.chain.filter(b=>b.skill).length,spec.skillCount)
+     if(n>1){
+       const old=config(n-1,item.mode)
+       assert(spec.pace>=old.pace&&spec.critRate>=old.critRate&&spec.skillCount>=old.skillCount)
+     }
+   }
+   for(let j=1;j<maps.length;j++){
+     const now=maps[j].spec,prev=maps[j-1].spec
+     assert(now.skillCount>=prev.skillCount&&now.critRate>prev.critRate)
+   }
+ }
+ // On a critical hit, double the full gain and add a cell of knockback.
+ const bonus=new Game(96)
+ bonus.chain=Array.from({length:14},(_,j)=>({s:(j+2)*D,c:j%3,id:j}))
+ bonus.luck=()=>.259
+ bonus.pop(bonus.chain.slice(0,3),1)
+ assert.equal(bonus.crits,1);assert.equal(bonus.score,600);assert.equal(bonus.pull,D)
+ bonus.luck=()=>.26
+ bonus.pop(bonus.chain.slice(0,3),1)
+ assert.equal(bonus.crits,1);assert.equal(bonus.score,951);assert.equal(bonus.pull,2*D)
+ bonus.luck=()=>0
+ bonus.pop(bonus.chain.slice(0,3),1)
+ assert.equal(bonus.crits,2);assert.equal(bonus.pull,5*D)
+ assert.equal(bonus.score,1755)
  const p=new Game()
  p.chain=[1,1,0,0,0,1].map((c,i)=>({id:i,c,s:80+i*D}))
  p.status='play';assert(p.check(3,1));step(p,1.6)
@@ -46,7 +76,7 @@ function simpleTests(){
  }
  step(r,4.1);assert.equal(r.streak,0)
  // Tides pause under ice, reward a timely pop, and surge after expiry.
- const t=new Game(3);t.status='play'
+ const t=new Game(5);t.luck=()=>.95;t.status='play'
  t.startTide()
  assert(t.tide&&t.visible(t.tide.target))
  assert([t.ammo,t.next].includes(t.tide.target.c))
@@ -54,13 +84,13 @@ function simpleTests(){
  t.frozen=2;step(t,1);assert.equal(t.tide.left,clock)
  t.pop([t.tide.target],1)
  assert.equal(t.defused,1);assert.equal(t.pull,2*D);assert(!t.tide)
- const u=new Game(1);u.status='play'
+ const u=new Game(5);u.status='play'
  u.startTide();u.tide.left=.015;step(u,.03)
  assert.equal(u.failed,1);assert(u.rush>0)
  const calm=new Game(1,()=>{},false,1,'calm')
  calm.status='play';step(calm,6);assert(!calm.tide)
  assert.equal(calm.failed,0)
- const skillTypes=new Set(g.chain.map(b=>b.skill))
+ const skillTypes=new Set(new Game(24).chain.map(b=>b.skill))
  assert(skillTypes.has('ice')&&skillTypes.has('rainbow'))
  // Waterline splashes must end at the visible rim, without blocking the next shot.
  for(const angle of [Math.PI,2.6,-2.95]){
@@ -110,7 +140,7 @@ function simpleTests(){
  close.chain=[{id:1,c:0,s:close.path.len-D/2}]
  close.frozen=6;close.shoot(emptyAngle(close));step(close,.7)
  assert.equal(close.status,'lost')
- const sweep=new Game(7)
+ const sweep=new Game(10)
  sweep.status='play'
  sweep.pop(sweep.chain,1);step(sweep,1.3)
  assert.equal(sweep.wave,2);assert.equal(sweep.bonus,0)
@@ -119,7 +149,7 @@ function simpleTests(){
  step(sweep,2);step(sweep,2)
  assert.equal(sweep.status,'won');assert.equal(sweep.bonus,Math.round(base*.10))
  assert.equal(sweep.score,base+sweep.bonus)
- const mixed=new Game(7,()=>{},false,1,'calm')
+ const mixed=new Game(10,()=>{},false,1,'calm')
  mixed.shoot(emptyAngle(mixed));step(mixed,.6)
  mixed.pop(mixed.chain,1);step(mixed,1.3)
  assert.equal(mixed.missRun,0);assert.equal(mixed.misses,1)

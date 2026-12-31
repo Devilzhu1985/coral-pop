@@ -2,7 +2,7 @@
 const $=q=>document.querySelector(q), $$=q=>Array.from(document.querySelectorAll(q))
 const {W,H,TOTAL,Game,seas}=Coral
 const nativeApp=location.hostname==='appassets.androidplatform.net'
-const gameVersion='1.1.0'
+const gameVersion='1.2.0'
 const repo='https://github.com/Devilzhu1985/coral-pop'
 const apk=repo+'/releases/latest/download/Coral-Pop.apk'
 const key='coralpop-save-1'
@@ -110,14 +110,18 @@ function effects(name,v){
    case 'pop':{
      stage.burst(v)
      const pitch=540+Math.min(v.combo,10)*54
-     const boom=v.triggered||v.depth>1
+     const boom=v.triggered||v.depth>1||v.critical
+     if(v.critical){
+       sample('tinkle',.85,1.36)
+       blip(375,1650,.23,.13,.048,'triangle')
+     }
      if(v.recoil){
        sample('glass',.36,1+.08*Math.min(v.combo,6))
        blip(310,650+Math.min(v.combo,8)*100,.28,.10,.04,'triangle')
      }
      if(boom){flash();blip(165,39,.4,.28,0,'triangle')}
      for(let i=0;i<Math.min(7,v.points.length);i++)blip(pitch+i*53,pitch*1.83+i*83,.15,.11,i*.038)
-     buzz(boom?32:13)
+     buzz(v.critical?[24,30,24]:boom?32:13)
      break
    }
    case 'skills':{
@@ -159,7 +163,7 @@ function load(n,infinite=false,round=1){
  if(!infinite){settings.level=n;save()}
  if(round===1)endlessBase=0
  resetStick()
- game=new Game(n,effects,infinite,round,settings.mode)
+ game=new Game(n,effects,infinite,round,settings.mode,Math.floor(Math.random()*4294967296))
  stage=new Art.Stage(board,game);stage.reduce=!settings.motion
  shown=0;acc=0;pressed=null;displayTip='';lastWarning=-10
  $('#level').textContent=infinite?'无尽 '+round:'第 '+n+' 关'
@@ -190,20 +194,21 @@ function put(sel,value){
  if(el.textContent!==value)el.textContent=value
 }
 function readings(g){
- const s=g.spec,ready=g.status==='ready',zone=$('#readings')
- const t=g.tide
+ const s=g.spec,zone=$('#readings'),t=g.tide
+ const critical=g.elapsed-g.critAt<.72&&g.active
  zone.classList.toggle('tide',!!t)
  zone.classList.toggle('urgent',!!t&&t.left<=2)
  zone.classList.toggle('hot',g.pressure>.35)
  zone.classList.toggle('charged',g.streak>=2)
- put('#phase',t?'光环倒计时':modeNames[g.mode]+(s.waves>1?' · '+g.wave+'/'+s.waves+' 波':''))
- put('#leftCount',t?t.left.toFixed(1)+' 秒':'剩 '+g.chain.length+' 颗')
+ zone.classList.toggle('critical',critical)
+ put('#phase',t?'光环':s.waves>1?g.wave+'/'+s.waves+' 波':modeNames[g.mode])
+ put('#leftCount',t?t.left.toFixed(1)+' 秒':g.chain.length+' 颗')
  put('#distance',g.head?Math.ceil(g.remaining/Coral.D)+' 格':'安全')
- if(ready){
-   if(!$('#combo svg'))$('#combo').innerHTML=svg('hand')
- }else put('#combo','×'+g.streak)
- put('#dialText',ready?'拖动':'连击')
+ put('#combo',critical?'×2':g.streak?'×'+g.streak:s.critRate+'%')
+ put('#dialText',critical?'暴击':g.streak?'连击':'暴击率')
  $('.dial').style.setProperty('--portion',Math.round(g.streak?100*Math.max(0,1-(g.elapsed-g.lastScore)/4):0)+'%')
+ const disabled=!g.active||g.wait>0
+ if(fire.disabled!==disabled)fire.disabled=disabled
 }
 function renderUI(dt){
  const g=game, s=g.spec
@@ -220,7 +225,7 @@ function renderUI(dt){
  const missed=g.missRun>0&&g.elapsed-g.missAt<1.45
  if(g.wait>0)msg=g.wave===s.waves?'全部清空！':'清空！'
  else if(missed)msg=(g.missRun===1?'空射':'连续空射 ×'+g.missRun)+'　·　珠链前进 '+Math.min(3,g.missRun)+' 格'
- else if(g.status==='ready')msg=stage.aiming?'松手发射 · 拖回起点取消':'任意位置向目标方向拖动 · 松手发射'
+ else if(g.status==='ready')msg=stage.aiming?'稳住方向，右手点发射':'左手摇杆瞄准 · 右手点发射 · 点头像换珠'
  else if(g.rush>0)msg='激流来袭！珠链前进 '+s.push+' 格'
  else if(g.tide)msg=g.frozen?'冰封 '+g.frozen.toFixed(1)+' 秒 · 先消光环珠！':'消掉光环珠退 2 格 · 超时前进 '+s.push+' 格'
  else if(g.pressure>.67)msg='快消除！马上就要掉进漩涡了'
@@ -266,7 +271,7 @@ function settingsPage(){
  const options=[['music','音乐'],['fx','音效'],['motion','动效']]
  if(navigator.vibrate)options.push(['buzz','震动'])
  show('pause',title('珊瑚弹珠')+'<small>'+(game.infinite?'无尽潮汐 '+game.round:'第 '+game.spec.level+' 关')+' · '+game.spec.sea+' · '+game.spec.shape+'</small>'+
-   modes()+(game.spec.calm?'':'<small>发数 '+game.fired+' / '+game.goal+'　·　空射 '+game.misses+'　·　超时 '+game.failed+'</small>')+
+   modes()+'<div class="luck">暴击率 '+game.spec.critRate+'%　·　每波 '+game.spec.skillCount+' 颗技能珠</div>'+(game.spec.calm?'':'<small>发数 '+game.fired+' / '+game.goal+'　·　空射 '+game.misses+'　·　超时 '+game.failed+'</small>')+
    '<div class="toggles">'+options.map(([k,s])=>btn('toggle-'+k,s+'<i></i>','toggle'+(settings[k]?' on':''))).join('')+'</div>'+
    btn('resume','继续游戏','primary')+'<div class="actions">'+btn('restart','重新开始')+btn('map','选择关卡')+'</div>'+
    btn('help','玩法说明','text')+btn('install',nativeApp?'检查更新':'安装到手机','text')+
@@ -274,10 +279,10 @@ function settingsPage(){
 }
 function help(){
  show('help',title('潜水指南')+'<div class="guide">'+
- '<p><b>摇杆发射</b>　按住任意位置，向想发射的方向拖动，松手发射。拖回起点可取消。点头像交换金圈里的球和备用球。</p>'+
+ '<p><b>左右配合</b>　左手拖动摇杆瞄准，右手点「发射」，每次一颗。松开摇杆保留方向。点头像交换当前球和备用球。</p><p><b>暴击</b>　每次消除都可能触发，得分翻倍，珠链额外退 1 格。关卡越靠后、所选难度越高，暴击率和技能珠密度越高。</p>'+
  '<p><b>连击退潮</b>　相邻 3 颗同色珠会消除。4 秒内继续消除，2 连击全链退 1 格，3 连击退 2 格，4 连击起每次退 3 格。缺口回弹造成的消除也算。入口处会留几颗珠子供瞄准。</p>'+
  '<p><b>技能藏在珠子里</b>　看外圈颜色来配对。炸弹会炸掉两边 3 格内的珠子，雪花暂停推进和光环倒计时 4 秒，彩虹清掉轨道上与它同色的珠子。技能珠被连带击碎也能触发。</p>'+
- '<p><b>抢消光环珠</b>　倒计时结束前消掉带光环的彩珠，整串回退 2 格。超时会向漩涡多冲 3 格，风暴难度或海域最后一关多冲 4 格。舒缓难度没有光环珠。</p>'+
+ '<p><b>抢消光环珠</b>　激流从第 5 关、风暴从第 3 关开始出现。倒计时结束前消掉带光环的彩珠，整串回退 2 格。超时会向漩涡多冲 3 格，风暴难度或海域最后一关多冲 4 格。舒缓难度没有光环珠。</p>'+
  '<p><b>空射</b>　打空会断连击，原球回到备用位。连续空射使珠链多走 1、2、3 格，每次最多 3 格，冰封时也生效。命中或换波后重新算。整关零空射加分 10%。</p>'+
  '<p><b>三星目标</b>　通关得一星，在本关发数内通关再得一星，零空射且光环无超时再得一星。舒缓难度按总分评星。难度间共享解锁进度、最高分和星级。</p></div>'+btn('pause','知道了','primary'))
 }
@@ -310,7 +315,7 @@ function finish(win,first=false){
    show('result',title('弹珠落入漩涡')+'<small>'+lead+'</small>'+
      '<img class="mascot" src="./assets/diver-2d01d832.webp" alt="">'+
      '<div class="big">'+format(total)+'</div><div class="tally"><div>最高连击<b>×'+g.best+'</b></div><div>最佳分数<b>'+format(record)+'</b></div></div>'+
-     modes()+btn('restart','再来一次','primary')+btn('map','选择关卡'))
+     '<div class="luck">暴击 '+g.crits+' 次 · 触发技能 '+g.skills+' 次</div>'+modes()+btn('restart','再来一次','primary')+btn('map','选择关卡'))
    return
  }
  const chapter=!g.infinite&&n%12===0
@@ -318,7 +323,7 @@ function finish(win,first=false){
  const next=g.infinite?'下一轮 · 第 '+(g.round+1)+' 轮':last?'96 关全部完成':chapter?
    (g.unlocked?'解锁新海域 · ':'下一海域 · ')+seas[g.spec.chapter+1]:
    (g.unlocked?'已解锁':'继续挑战')+'第 '+(n+1)+' 关 · '+Coral.config(n+1).shape
- const reward=g.bonus?'零空射 +10%　+'+format(g.bonus)+' 分':'击碎技能珠 '+g.skills+' 颗　·　零空射加分 10%'
+ const reward='暴击 '+g.crits+' 次 · 技能 '+g.skills+' 次'+(g.bonus?' · 零空射 +10%':'')
  const badge=g.newRecord?'新纪录':g.infinite?'累计得分':'本关得分'
  const objectives=g.spec.calm?'':'<div class="objectives"><span class="'+(g.fired<=g.goal?'':'unmet')+'">发数 '+g.fired+'/'+g.goal+'</span><span class="'+(g.accurate?'':'unmet')+'">'+(g.accurate?'零空射 · 零超时':'空射 '+g.misses+' · 超时 '+g.failed)+'</span></div>'
  const animate=first&&settings.motion
@@ -415,53 +420,86 @@ function gameButton(button,open){
 }
 gameButton($('#pause'),settingsPage)
 gameButton($('#levels'),()=>map(Math.floor((settings.level-1)/12)))
-const playArea=$('#app'),stick=$('#stick'),knob=$('#stick b')
-function resetStick(){
- const pointer=pressed?.id
- pressed=null;stick.hidden=true
- if(stage)stage.aiming=false
- if(pointer!=null&&playArea.hasPointerCapture(pointer))playArea.releasePointerCapture(pointer)
+const stick=$('#stick'),knob=$('#stick b'),fire=$('#fire')
+let trigger=null,avatarTap=null
+function release(el,id){
+ if(id!=null&&el.hasPointerCapture(id))el.releasePointerCapture(id)
 }
-function aim(e){
+function resetStick(){
+ const l=pressed?.id,r=trigger,a=avatarTap?.id
+ pressed=null;trigger=null;avatarTap=null
+ if(stage)stage.aiming=false
+ stick.classList.remove('active')
+ fire.classList.remove('down')
+ knob.style.transform=''
+ release(stick,l);release(fire,r);release(board,a)
+}
+function steer(e){
+ if(e.pointerId!==pressed?.id||modal)return
  const dx=e.clientX-pressed.x,dy=e.clientY-pressed.y,d=Math.hypot(dx,dy)
- const scale=Math.min(1,38/Math.max(1,d))
- knob.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)'
- stage.aiming=d>=12
- stick.style.setProperty('--aim',stage.aiming?'1':'0')
- if(!stage.aiming)return
- pressed.dragged=true
+ const factor=Math.min(1,pressed.radius/Math.max(d,1))
+ knob.style.transform='translate('+dx*factor+'px,'+dy*factor+'px)'
+ if(d<pressed.radius*.24)return
+ stage.aiming=true
  game.angle=Math.atan2(dy,dx)
  stick.style.setProperty('--dir',game.angle+'rad')
+ stick.classList.add('active')
 }
-playArea.addEventListener('pointerdown',e=>{
- if(modal||pressed||e.button!==0||!game.active||game.wait||e.target.closest('button,a'))return
+function accept(e){
+ return e.button===0&&!modal&&game.active&&!game.wait
+}
+// The two controls capture different fingers. Releasing the stick recentres
+// the knob but keeps the last angle, even when the firing finger is held.
+stick.addEventListener('pointerdown',e=>{
+ if(!accept(e)||pressed)return
  e.preventDefault();unlock()
- const rect=board.getBoundingClientRect()
- const x=(e.clientX-rect.left)*W/rect.width-game.center.x
- const y=(e.clientY-rect.top)*H/rect.height-game.center.y
- const swap=Math.hypot(x,y)<52||Math.hypot(x,y-(Math.sin(game.angle)>.69?-57:57))<20
- pressed={id:e.pointerId,x:e.clientX,y:e.clientY,swap,dragged:false}
- playArea.setPointerCapture(pressed.id)
- stick.hidden=false
- stick.style.transform='translate('+pressed.x+'px,'+pressed.y+'px)'
- aim(e)
+ const r=stick.getBoundingClientRect()
+ pressed={id:e.pointerId,x:r.left+r.width/2,y:r.top+r.height/2,radius:r.width*.235}
+ stick.setPointerCapture(e.pointerId)
+ steer(e)
 })
-playArea.addEventListener('pointermove',e=>{
- if(pressed?.id===e.pointerId&&!modal)aim(e)
-})
-playArea.addEventListener('pointerup',e=>{
- if(pressed?.id!==e.pointerId||modal)return
- if(ac?.state!=='running')unlock()
- aim(e)
- if(stage.aiming)game.shoot()
- else if(!pressed.dragged&&pressed.swap)game.swap()
- else if(!pressed.dragged)announce('向发射方向拖动，再松手',1)
- resetStick()
-})
-for(const ev of ['pointercancel','lostpointercapture']){
- playArea.addEventListener(ev,e=>{if(pressed?.id===e.pointerId)resetStick()})
+stick.addEventListener('pointermove',steer)
+function releaseAim(e){
+ if(e.pointerId!==pressed?.id)return
+ pressed=null;stage.aiming=false
+ stick.classList.remove('active')
+ knob.style.transform=''
 }
-playArea.oncontextmenu=e=>e.target.closest('button,a')!=null
+fire.addEventListener('pointerdown',e=>{
+ if(!accept(e)||trigger!==null)return
+ e.preventDefault();unlock()
+ trigger=e.pointerId;fire.setPointerCapture(trigger)
+ fire.classList.add('down')
+ game.shoot()
+})
+fire.addEventListener('click',e=>{
+ if(!modal&&e.detail===0){unlock();game.shoot()}
+})
+function releaseFire(e){
+ if(e.pointerId!==trigger)return
+ trigger=null;fire.classList.remove('down')
+}
+board.addEventListener('pointerdown',e=>{
+ if(!accept(e)||avatarTap)return
+ const r=board.getBoundingClientRect()
+ const x=(e.clientX-r.left)*W/r.width-game.center.x
+ const y=(e.clientY-r.top)*H/r.height-game.center.y
+ if(Math.hypot(x,y)>=52&&Math.hypot(x,y-(Math.sin(game.angle)>.69?-57:57))>=21)return
+ e.preventDefault();unlock()
+ avatarTap={id:e.pointerId,x:e.clientX,y:e.clientY}
+ board.setPointerCapture(e.pointerId)
+})
+for(const ev of ['pointerup','pointercancel','lostpointercapture']){
+ stick.addEventListener(ev,releaseAim)
+ fire.addEventListener(ev,releaseFire)
+ board.addEventListener(ev,e=>{
+   if(e.pointerId!==avatarTap?.id)return
+   if(ev==='pointerup'&&!modal&&Math.hypot(e.clientX-avatarTap.x,e.clientY-avatarTap.y)<14)game.swap()
+   avatarTap=null
+ })
+}
+$('#app').oncontextmenu=()=>false
+window.addEventListener('blur',resetStick)
 function back(){
  if(!modal&&game.active)settingsPage()
  else if(['help','install'].includes(modal))settingsPage()
@@ -471,8 +509,8 @@ function back(){
 window.coralBack=back
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')back()
- if(modal||e.repeat||e.target.closest('button,a'))return
- unlock()
+ if(modal||e.target.closest('button,a')||e.repeat&&!e.key.startsWith('Arrow'))return
+ if(!unlocked)unlock()
  if(e.code==='Space'){e.preventDefault();game.swap()}
  else if(e.key==='Enter')game.shoot()
  else if(e.key==='ArrowLeft'||e.key==='ArrowRight')game.angle+=e.key==='ArrowLeft'?-.08:.08

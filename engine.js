@@ -57,24 +57,29 @@ function config(level,mode='normal'){
  const layout=(section+chapter*5)%12
  const path=makePath(layout,chapter)
  const calm=mode==='calm',hard=mode==='storm'
- const colors=calm?(level<=2?3:level<17?4:level<49?5:6):
-    level===1&&!hard?3:level<(hard?4:9)?4:level<(hard?28:49)?5:6
- const waves=level<7?1:(section===11?3:level>60&&section%3===2?3:2)
- const oldCount=Math.round(36+Math.min(63,level*.54)+section%4*3+(section===11?5:0))
- const count=calm?oldCount:Math.max(oldCount,Math.ceil(path.len/D)+2+section%3)
- const basePace=Math.min(49,10+level*.195+section%4*1.3)
- const boss=section===11
- const pace=calm?basePace:Math.max(basePace,level===1?25:29+section%4*1.75)+(hard?6:0)
+ // Ramp up gradually. Keep each control independent of the track length,
+ // so a new route won't suddenly halve the player's reaction time.
+ const x=Math.min(1,(level-1)/(TOTAL-1)),intro=Math.min(1,(level-1)/12)
+ const tier=hard?1:calm?-1:0,boss=section===11
+ const colors=level<4?3:level<(hard?13:calm?24:17)?4:level<(hard?43:calm?67:55)?5:6
+ const waves=level<10?1:(boss&&level>=24||level>60&&section%3===2?3:2)
+ const count=Math.round(36+10*intro+54*x)
+ const pace=(13+10*intro+18*x+Math.min(10,Math.max(0,level-TOTAL)*.13))*(hard?1.15:calm?.72:1)
+ const gap=Math.round(22-5*intro-4*x-(hard?2:calm?-6:0))
+ const pairs=.55-.18*intro-.13*x-tier*.055
+ const critRate=6+Math.round(20*x)+(hard?4:calm?-2:0)
+ const density=.055+.055*x+.01*tier
+ const skillCount=Math.max(1,Math.round(count*density))
+ const tides=!calm&&level>=(hard?3:5)
  return {level,chapter,section,layout,path,colors,waves,count,sea:seas[chapter%8],shape:shapes[layout],
-   pace,current:level>=9&&(section%3===2||chapter>=4),calm,hard,
-   gap:(hard?11:level===1?15:14)-section%4+Math.min(6,chapter*.85),
-   seconds:hard?3.8:level<=2?6:boss?4.5:5,
-   rest:hard?5:boss?6:8,push:hard||boss?4:3,
-   par:level===1?.55:colors===4?.64:colors===5?.72:.79}
+   gap,pairs,critRate,skillCount,tides,pace,calm,hard,
+   current:!calm&&level>=13&&(section%3===2||chapter>=4),
+   seconds:6.6-1.9*x-(hard?.8:0),rest:10-3.5*x-(hard?1.5:0),push:hard||boss?4:3,
+   par:colors===3?.55:colors===4?.64:colors===5?.72:.79}
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 class Game {
- constructor(level=1, emit=()=>{},infinite=false,round=1,mode='normal'){
+ constructor(level=1, emit=()=>{},infinite=false,round=1,mode='normal',luckSeed=0){
    this.infinite=infinite
    this.round=round
    this.mode=mode
@@ -83,6 +88,9 @@ class Game {
    this.path=this.spec.path;this.center=this.path.center
    this.emit=emit
    this.rand=prng((level*7919+round*3191+521309)^(infinite?431:0))
+   // Use separate random streams so bonus rolls never change the ammo sequence.
+   this.luck=prng((level*51647+round*911+1999)^luckSeed)
+   this.crits=0;this.critAt=-10
    this.skills=0;this.score=0;this.cleared=0;this.fired=0;this.success=0
    this.misses=0;this.bonus=0
    this.streak=0;this.best=0;this.wave=0;this.status='ready';this.wait=0
@@ -95,45 +103,49 @@ class Game {
    this.missRun=0;this.surge=0;this.surgeSpeed=0
    this.chain=[];this.frozen=0;this.current=0
    this.pull=0;this.streak=0;this.lastScore=-9
-   this.tide=null;this.rush=0;this.cooldown=this.spec.hard?2.2:3.8
-   const {count,colors,chapter,level}=this.spec
-   const start=this.spec.calm?Math.min(this.path.len*(level===1?.55:.45+.013*chapter),D*(count-2)):
-     this.path.len-Math.round(this.spec.gap)*D
+   this.tide=null;this.rush=0;this.cooldown=Math.max(3,7-this.spec.level*.055)-(this.spec.hard?1:0)
+   const {count,colors,pairs,level,gap}=this.spec
+   const start=Math.min(this.path.len-gap*D,D*(count-2))
    let prev=-1,repeat=false
-   const pairs=this.spec.calm?Math.max(.37,.73-chapter*.046):this.spec.hard?.21:.3
    // Populate from the front. Never spawn a run of three.
    for(let i=0;i<count;i++){
      let c=Math.floor(this.rand()*colors)
      if(i&&!repeat&&this.rand()<pairs)c=prev
      if(repeat&&c===prev)c=(c+1+Math.floor(this.rand()*(colors-1)))%colors
-     if(level===1&&i<(this.spec.calm?30:this.spec.hard?0:8))c=[2,2,1,1,0,0,2,1,1,2,2,0,0,1,2,2,1,0,0,1,1,0,2,2,0,0,1,1,2,0][i]
+     if(level===1&&i<30)c=[2,2,1,1,0,0,2,1,1,2,2,0,0,1,2,2,1,0,0,1,1,0,2,2,0,0,1,1,2,0][i]
      repeat=c===prev;prev=c
      this.chain.unshift({s:start-i*D,c,id:++this.sequence})
    }
    this.ammo=this.pick(true);this.next=this.pick(false,this.ammo)
    this.seedSkills()
    this.angle=-Math.PI/2
+   // The opening shot teaches a match with the launcher at rest.
+   if(level===1&&!this.spec.hard){
+     const hit=this.trace()
+     if(hit&&this.chain[hit.idx+1]?.c===hit.ball.c){
+       if(this.next===hit.ball.c)this.next=this.ammo
+       this.ammo=hit.ball.c
+     }
+   }
    this.updateDanger()
  }
  seedSkills(){
-   const {level,calm,hard}=this.spec
-   const stride=calm?11:hard?20:level>=49?14:16
-   let prev=-10
-   // Evenly spaced surprises, rotated by level and wave. Prefer reachable
-   // pairs without changing the sequence of colours or the firing RNG.
-   for(let i=0;i*stride+4<this.chain.length;i++){
-     const offset=5+i*stride+(level*3+this.wave*5+i*7)%5
-     let best,rank=-Infinity
-     for(let j=Math.max(prev+6,offset-4);j<=Math.min(offset+4,this.chain.length-1);j++){
+   const {level,skillCount}=this.spec
+   const stride=this.chain.length/skillCount
+   // Stagger skill pearls across the wave. Give an exposed pair a slight
+   // preference, but keep enough space for a blast or cascade to matter.
+   const first=(level+this.wave-2)%3
+   for(let i=0;i<skillCount;i++){
+     const lo=Math.ceil(i*stride),hi=Math.ceil((i+1)*stride)-1
+     const offset=(i+.28+this.luck()*.44)*stride
+     let best=lo,rank=-Infinity
+     for(let j=lo+1;j<hi;j++){
        const k=this.chain.length-1-j,b=this.chain[k]
        const paired=this.chain[k+1]?.c===b.c||this.chain[k-1]?.c===b.c
-       const s=(paired?5:0)+(b.s>=0&&this.visible(b)?6:0)-Math.abs(offset-j)
-       if(s>rank){rank=s;best=j}
+       const value=(paired?3:0)+(b.s>=0&&this.visible(b)?4:0)-Math.abs(offset-j)
+       if(value>rank){rank=value;best=j}
      }
-     if(best===undefined)break
-     const ball=this.chain[this.chain.length-1-best]
-     ball.skill=['bomb','ice','rainbow'][(i+level+this.wave-2)%3]
-     prev=best
+     this.chain[this.chain.length-1-best].skill=['bomb','ice','rainbow'][(i+first)%3]
    }
  }
  // Resolve a whole chain of embedded powers before splicing. Set iteration
@@ -176,7 +188,7 @@ class Game {
    this.emit('tideStart')
  }
  tickTide(dt){
-   if(this.spec.calm||this.frozen>0||!this.chain.length)return
+   if(!this.spec.tides||this.frozen>0||!this.chain.length)return
    if(this.tide){
      const t=this.tide
      if(t.target.s<0){
@@ -320,16 +332,19 @@ class Game {
    if(depth===1)this.success++
    this.streak=this.elapsed-this.lastScore<4?this.streak+1:1
    this.best=Math.max(this.best,this.streak);this.lastScore=this.elapsed
-   const gain=Math.round(100*dead.size*(1+.17*Math.min(this.streak-1,8)+.45*(depth-1)))
+   const critical=this.luck()*100<this.spec.critRate
+   const base=Math.round(100*dead.size*(1+.17*Math.min(this.streak-1,8)+.45*(depth-1)))
+   const gain=critical?2*base:base
+   if(critical){this.crits++;this.critAt=this.elapsed}
    this.score+=gain
    this.cleared=Math.max(this.cleared,this.wave*this.spec.count-this.chain.length)
    if(this.head&&this.head.s<D&&this.chain.length>1){
      const shift=Math.min(D*4,(this.chain.length-1)*D)-this.head.s
      for(const b of this.chain)b.s+=shift
    }
-   const recoil=this.streak>=2?this.rewind(Math.min(3,this.streak-1)):0
-   this.hitStop=depth>1?.075:.038
-   this.emit('pop',{points,gain,depth,triggered,recoil,combo:this.streak})
+   const recoil=this.rewind(Math.min(3,this.streak-1)+(critical?1:0))
+   this.hitStop=critical?.088:depth>1?.075:.038
+   this.emit('pop',{points,gain,depth,triggered,recoil,critical,combo:this.streak})
    if(!this.chain.length){
      this.wait=.9;this.shot=null;this.emit('clear')
    }else this.refresh()
